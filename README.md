@@ -31,8 +31,9 @@
 Requirements: Linux with ZFS, VersityGW with the admin API, root (ZFS changes need it).
 
 ```bash
-wget https://github.com/monobilisim/vgw-manager/releases/latest/download/vgw-manager_Linux_x86_64.tar.gz
-tar xvf vgw-manager_Linux_x86_64.tar.gz
+VERSION=$(curl -s https://api.github.com/repos/monobilisim/vgw-manager/releases/latest | grep -oP '"tag_name": "v\K[^"]+')
+wget https://github.com/monobilisim/vgw-manager/releases/download/v${VERSION}/vgw-manager_${VERSION}_linux_amd64.tar.gz
+tar xvf vgw-manager_${VERSION}_linux_amd64.tar.gz
 sudo mv vgw-manager /usr/local/bin/
 ```
 
