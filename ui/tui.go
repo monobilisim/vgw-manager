@@ -60,7 +60,7 @@ type model struct {
 }
 
 func newModel(svc *services.Service) *model {
-	f := textinput.New()
+	f := newInput()
 	f.Prompt = "/"
 	f.Placeholder = "filter"
 	host, _ := os.Hostname()
@@ -345,10 +345,10 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 		}
 		m.filtering = true
 		m.filter.Focus()
-		return textinput.Blink
+		return nil
 	case ":":
 		m.overlay = newPalette(m)
-		return textinput.Blink
+		return nil
 	case "r":
 		if m.tab == tabAudit {
 			return m.runAudit()

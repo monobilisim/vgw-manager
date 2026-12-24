@@ -79,7 +79,7 @@ type palette struct {
 }
 
 func newPalette(m *model) *palette {
-	in := textinput.New()
+	in := newInput()
 	in.Prompt = ": "
 	in.Placeholder = "type to find an action"
 	in.Focus()

@@ -74,7 +74,7 @@ func percentSetting(lbl string, v func(l *config.Limits) *int) setting {
 func (t *settingsTab) init(cfg *config.Config) {
 	t.cfg = cfg
 	t.saved = cloneLimits(cfg.Limits)
-	t.input = textinput.New()
+	t.input = newInput()
 	t.input.Prompt = ""
 	t.input.Width = 40
 	t.items = []setting{

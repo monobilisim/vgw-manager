@@ -670,7 +670,7 @@ func (m *model) editQuota(b *models.Bucket) tea.Cmd {
 		m.flash(b.Name+" has no ZFS dataset; a quota needs one", true)
 		return nil
 	}
-	in := textinput.New()
+	in := newInput()
 	in.Prompt = ""
 	in.Width = 10
 	if b.QuotaBytes > 0 {
@@ -680,7 +680,7 @@ func (m *model) editQuota(b *models.Bucket) tea.Cmd {
 	in.Focus()
 	q := &quotaEdit{name: b.Name, old: b.QuotaBytes, used: b.UsedBytes, input: in}
 	m.buckets.quota = q
-	return tea.Batch(textinput.Blink, q.changed(m))
+	return q.changed(m)
 }
 
 func (q *quotaEdit) changed(m *model) tea.Cmd {
@@ -925,7 +925,7 @@ func (m *model) makePublic(b *models.Bucket, owner string) tea.Cmd {
 	}
 	m.overlay = t
 	t.waiting = true
-	return tea.Batch(textinput.Blink, m.preview(func(s *services.Service) error { return s.MakePublic(name, owner) }))
+	return m.preview(func(s *services.Service) error { return s.MakePublic(name, owner) })
 }
 
 func (m *model) makePrivate(b *models.Bucket) tea.Cmd {
@@ -996,5 +996,5 @@ func (t *bucketsTab) handleDeleteCheck(m *model, msg deleteCheckMsg) tea.Cmd {
 	tc.plan = msg.plan
 	t.detail = ""
 	m.overlay = tc
-	return textinput.Blink
+	return nil
 }
