@@ -56,6 +56,31 @@ func Format(b int64) string {
 	return fmt.Sprintf("%.1f %s", v, suffix)
 }
 
+// ZFS prints a size exactly like "zfs list" without -p: "1T", "20.9G", "1003G".
+func ZFS(b int64) string {
+	units := "KMGTPE"
+	n, i := b, 0
+	for n >= 1024 && i < len(units) {
+		n /= 1024
+		i++
+	}
+	if i == 0 {
+		return strconv.FormatInt(b, 10)
+	}
+	u := string(units[i-1])
+	if b&(int64(1)<<(10*i)-1) == 0 {
+		return strconv.FormatInt(n, 10) + u
+	}
+	v := float64(b) / float64(int64(1)<<(10*i))
+	var out string
+	for prec := 2; prec >= 0; prec-- {
+		if out = strconv.FormatFloat(v, 'f', prec, 64) + u; len(out) <= 5 {
+			break
+		}
+	}
+	return out
+}
+
 // Short prints a size the way zfs list does: "1.6T", "412G".
 func Short(b int64) string {
 	s := strings.TrimSuffix(strings.TrimSuffix(Format(b), "iB"), " B")

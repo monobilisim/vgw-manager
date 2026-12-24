@@ -56,3 +56,29 @@ func TestValueYAML(t *testing.T) {
 		t.Fatalf("marshal: %q %v", out, err)
 	}
 }
+
+func TestZFS(t *testing.T) {
+	// pairs taken from "zfs list" and "zfs list -p" on a real pool
+	for b, want := range map[int64]string{
+		0:              "0",
+		106496:         "104K",
+		965712:         "943K",
+		48985424:       "46.7M",
+		174051952:      "166M",
+		1073745728:     "1.00G",
+		22400850640:    "20.9G",
+		400315879120:   "373G",
+		1077110777136:  "1003G",
+		1099462642352:  "1024G",
+		1099511627776:  "1T",
+		1385820622656:  "1.26T",
+		9575771581184:  "8.71T",
+		32845136159008: "29.9T",
+		32985348833280: "30T",
+		83050064149104: "75.5T",
+	} {
+		if got := ZFS(b); got != want {
+			t.Errorf("ZFS(%d) = %q, want %q", b, got, want)
+		}
+	}
+}
