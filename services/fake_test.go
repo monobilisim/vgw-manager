@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/monobilisim/vgw-manager/config"
@@ -44,6 +45,7 @@ func (f *fakeZFS) ran(sub string) [][]string {
 // fakeGW is a VersityGW stand-in. Responses are keyed by "METHOD /path?query" or
 // "METHOD /path"; unknown requests answer 200 with an empty body.
 type fakeGW struct {
+	mu     sync.Mutex
 	reqs   []string
 	bodies []string
 	resp   map[string]fakeResp
@@ -55,6 +57,8 @@ type fakeResp struct {
 }
 
 func (g *fakeGW) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	key := r.Method + " " + r.URL.Path
 	b, _ := io.ReadAll(r.Body)
 	g.reqs = append(g.reqs, key+"?"+r.URL.RawQuery)

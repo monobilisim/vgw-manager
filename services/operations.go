@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/monobilisim/vgw-manager/models"
 )
@@ -48,16 +49,30 @@ func (s *Service) mergeBuckets(buckets []models.Bucket, owners []BucketOwner) ([
 			Name: o.Name, Mountpoint: "-", Quota: "-", Used: "-", Available: "-", Owner: o.Owner,
 		})
 	}
+	// Each bucket needs two gateway requests; a few run at once.
+	errs := make([]error, len(buckets))
+	sem := make(chan struct{}, 8)
+	var wg sync.WaitGroup
 	for i := range buckets {
 		// A dataset the gateway does not list (invalid name, excluded) has no ACL to read.
 		if !inGateway[buckets[i].Name] {
 			continue
 		}
-		access, err := s.BucketAccess(buckets[i].Name)
-		if err != nil {
-			return nil, fmt.Errorf("checking bucket %q access: %w", buckets[i].Name, err)
-		}
-		buckets[i].Public = access.Public
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			access, err := s.BucketAccess(buckets[i].Name)
+			if err != nil {
+				errs[i] = fmt.Errorf("checking bucket %q access: %w", buckets[i].Name, err)
+				return
+			}
+			buckets[i].Public = access.Public
+		}()
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
 	}
 
 	sort.Slice(buckets, func(i, j int) bool {
