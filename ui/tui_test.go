@@ -325,12 +325,21 @@ func TestOwnerChangeKeepsPolicy(t *testing.T) {
 	m.buckets.selectName(m, "acme-prod")
 	press(t, m, "o")
 	dump("owner-change", m)
-	want(t, m, "Change owner of acme-prod", "has a policy (public read)", "[x]")
+	want(t, m, "Change owner of acme-prod", "has a policy (public read)", "[x]", "apply the policy and public read ACL again")
 	typeText(t, m, "acme")
 	want(t, m, "apply the policy of acme-prod again")
 	press(t, m, "enter")
 	if b, _ := w.Bucket("acme-prod"); b.Owner != "acme" || b.Policy == "" {
 		t.Fatalf("owner change: %+v", b)
+	}
+	m.buckets.selectName(m, "beta-media")
+	press(t, m, "o")
+	want(t, m, "has public ACL grants")
+	typeText(t, m, "gamma")
+	want(t, m, "set the ACL of beta-media to public-read")
+	press(t, m, "enter")
+	if b, _ := w.Bucket("beta-media"); b.Owner != "gamma" || len(b.ACLPublic) != 1 {
+		t.Fatalf("public read ACL not restored: %+v", b)
 	}
 }
 

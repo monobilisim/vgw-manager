@@ -821,14 +821,8 @@ func (m *model) ownerForm(b *models.Bucket, a *services.Access) *form {
 		action: "change owner",
 		fields: []*field{
 			textField("owner", "new owner", "", "current: "+cur),
-			toggleField("keep", "keep access", true, "apply the same policy again after the change"),
+			toggleField("keep", "keep access", true, "apply the policy and public read ACL again"),
 		},
-	}
-	readACL := false
-	if a != nil {
-		for _, g := range a.ACLPublicGrants {
-			readACL = readACL || g.Permission == "READ"
-		}
 	}
 	hasAccess := a != nil && (a.Policy != "" || len(a.ACLPublicGrants) > 0)
 	if hasAccess {
@@ -847,11 +841,6 @@ func (m *model) ownerForm(b *models.Bucket, a *services.Access) *form {
 		if a.Public {
 			f.note += " Without keep access, " + b.Name + " will be private."
 		}
-		hint := "apply the bucket policy and public read ACL again after the change"
-		if !readACL {
-			hint = "apply the same policy again after the change"
-		}
-		f.get("keep").hint = hint
 	} else {
 		f.get("keep").hidden = func(*form) bool { return true }
 	}
@@ -871,7 +860,7 @@ func (m *model) ownerForm(b *models.Bucket, a *services.Access) *form {
 			out = append(out, issue{"owner", sevErr, msg})
 		}
 		if hasAccess && !f.on("keep") {
-			out = append(out, issue{"keep", sevWarn, "the policy and public ACL grants will be gone"})
+			out = append(out, issue{"keep", sevWarn, "the policy and public read ACL will not come back"})
 		}
 		if hasAccess && f.on("keep") && a != nil {
 			for _, g := range a.ACLPublicGrants {
