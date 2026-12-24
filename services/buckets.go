@@ -43,7 +43,7 @@ func quotaText(b int64) string {
 	if b == 0 {
 		return "none"
 	}
-	return size.Format(b)
+	return size.ZFS(b)
 }
 
 // ListDatasets returns the bucket datasets directly under zfsPoolBase, sorted by name.
@@ -69,8 +69,8 @@ func (s *Service) ListZFS() (pool models.Bucket, buckets []models.Bucket, err er
 		b := models.Bucket{
 			Mountpoint: fields[1],
 			Quota:      quotaText(quota),
-			Used:       size.Format(used),
-			Available:  size.Format(avail),
+			Used:       size.ZFS(used),
+			Available:  size.ZFS(avail),
 			QuotaBytes: quota,
 			UsedBytes:  used,
 			AvailBytes: avail,

@@ -22,7 +22,7 @@ func TestListDatasets(t *testing.T) {
 		t.Fatalf("buckets: %+v", bs)
 	}
 	web := bs[1]
-	if web.QuotaBytes != 1<<40 || web.UsedBytes != 512<<30 || web.Quota != "1 TiB" || !web.Dataset {
+	if web.QuotaBytes != 1<<40 || web.UsedBytes != 512<<30 || web.Quota != "1T" || web.Used != "512G" || !web.Dataset {
 		t.Errorf("acme-web: %+v", web)
 	}
 	if bs[0].QuotaBytes != 0 || bs[0].Quota != "none" {
