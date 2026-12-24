@@ -100,7 +100,7 @@ func (h *handler) handleSetQuota(w http.ResponseWriter, r *http.Request) {
 }
 
 // ownerRequest is the JSON body for POST /v1/buckets/{name}/owner. KeepPolicy
-// defaults to true: the policy the gateway deletes is applied again.
+// defaults to true: the policy and public read ACL the gateway removes are applied again.
 type ownerRequest struct {
 	Owner      string `json:"owner"`
 	KeepPolicy *bool  `json:"keepPolicy"`

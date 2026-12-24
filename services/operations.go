@@ -311,9 +311,11 @@ func (s *Service) createBucket(name string, quota int64, owner string) error {
 }
 
 // ChangeOwner gives a bucket to another user. The gateway replaces the ACL
-// and deletes the bucket policy. With keepPolicy the policy is applied again:
-// a public policy as the public-read template for the new owner, any other
-// policy unchanged. The returned warnings say what was lost.
+// and deletes the bucket policy. With keepPolicy the policy is applied again
+// (a public policy as the public-read template for the new owner, any other
+// policy unchanged) and a public read ACL grant comes back as the canned
+// public-read ACL; other public grants (write) are not restored. The returned
+// warnings say what was lost.
 func (s *Service) ChangeOwner(bucket, owner string, keepPolicy bool) ([]string, error) {
 	if !validAccessKey(owner) {
 		return nil, fmt.Errorf("%w: invalid owner access key", ErrInvalidInput)
@@ -343,10 +345,27 @@ func (s *Service) ChangeOwner(bucket, owner string, keepPolicy bool) ([]string, 
 	case access.Policy != "":
 		warnings = append(warnings, "the bucket policy was deleted by the owner change")
 	}
-	if len(access.ACLPublicGrants) > 0 {
+	// Public read is restored with the canned ACL; public write is not, on purpose.
+	readACL, otherACL := false, false
+	for _, g := range access.ACLPublicGrants {
+		if g.Permission == "READ" {
+			readACL = true
+		} else {
+			otherACL = true
+		}
+	}
+	switch {
+	case keepPolicy && readACL:
+		if err := s.do("gateway: set the ACL of "+bucket+" to public-read", func() error { return s.VGW.SetBucketCannedACL(bucket, "public-read") }); err != nil {
+			return warnings, fmt.Errorf("owner changed but the public read ACL could not be applied again: %w", err)
+		}
+	case len(access.ACLPublicGrants) > 0 && !keepPolicy:
 		warnings = append(warnings, "the public ACL grants were removed by the owner change")
 	}
-	if access.Public && (!keepPolicy || !access.PolicyPublic) {
+	if keepPolicy && otherACL {
+		warnings = append(warnings, "public write ACL grants were not restored")
+	}
+	if access.Public && (!keepPolicy || !access.PolicyPublic && !readACL) {
 		warnings = append(warnings, "the bucket was public and is private now")
 	}
 	return warnings, nil

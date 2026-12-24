@@ -165,9 +165,17 @@ func TestChangeOwnerPolicy(t *testing.T) {
 		t.Fatalf("drop policy: %v %v %v", warnings, err, gw.mutations())
 	}
 
+	gw.reqs = nil
 	warnings, err = svc.ChangeOwner("acme-logs", "globex", true)
-	if err != nil || len(warnings) != 2 {
-		t.Fatalf("public acl: %v %v", warnings, err)
+	if m := gw.mutations(); err != nil || len(warnings) != 0 || len(m) != 2 || !strings.HasPrefix(m[1], "PUT /acme-logs?acl") {
+		t.Fatalf("public read acl not restored: %v %v %v", warnings, err, m)
+	}
+
+	gw.resp["GET /acme-logs?acl"] = fakeResp{200, strings.Replace(publicACL, "READ", "WRITE", 1)}
+	gw.reqs = nil
+	warnings, err = svc.ChangeOwner("acme-logs", "globex", true)
+	if err != nil || len(warnings) != 2 || len(gw.mutations()) != 1 {
+		t.Fatalf("public write acl must not come back: %v %v %v", warnings, err, gw.mutations())
 	}
 	if _, err := svc.ChangeOwner("acme-api", "ghost", true); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("missing owner: %v", err)

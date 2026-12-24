@@ -156,7 +156,7 @@ func (a *app) bucketCmd() *cobra.Command {
 			fmt.Fprintf(a.out, "Owner of %s changed to %s.\n", args[0], args[1])
 		})
 	}}
-	owner.Flags().BoolVar(&keepPolicy, "keep-policy", true, "apply the bucket policy again after the change (the gateway deletes it)")
+	owner.Flags().BoolVar(&keepPolicy, "keep-policy", true, "apply the bucket policy and public read ACL again after the change")
 
 	var publicOwner string
 	public := &cobra.Command{Use: "public <bucket>", Short: "Allow anonymous read access (public-read policy)", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, args []string) error {
