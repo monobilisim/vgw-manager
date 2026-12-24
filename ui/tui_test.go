@@ -14,7 +14,7 @@ import (
 	"github.com/monobilisim/vgw-manager/services"
 )
 
-var driveTimeout = 60 * time.Millisecond
+var driveTimeout = 5 * time.Second
 
 // quitSeen is set when a command returned tea.Quit.
 var quitSeen bool
@@ -31,7 +31,7 @@ func drive(t *testing.T, m *model, cmd tea.Cmd) {
 	select {
 	case msg = <-done:
 	case <-time.After(driveTimeout):
-		return // cursor blink ticks never matter here
+		t.Fatalf("command did not finish in %s", driveTimeout)
 	}
 	switch msg := msg.(type) {
 	case nil:

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/cursor"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
@@ -117,8 +118,15 @@ type field struct {
 	hidden func(f *form) bool
 }
 
-func textField(key, lbl, value, hint string) *field {
+// newInput returns a text input with a steady cursor.
+func newInput() textinput.Model {
 	in := textinput.New()
+	in.Cursor.SetMode(cursor.CursorStatic)
+	return in
+}
+
+func textField(key, lbl, value, hint string) *field {
+	in := newInput()
 	in.Prompt = ""
 	in.SetValue(value)
 	in.Width = 30
@@ -207,7 +215,7 @@ func (f *form) hasErrors() bool {
 func (f *form) init(m *model) tea.Cmd {
 	f.focus = -1
 	f.step(1)
-	return tea.Batch(textinput.Blink, f.changed(m))
+	return f.changed(m)
 }
 
 func (f *form) step(d int) {
@@ -418,7 +426,7 @@ type typeConfirm struct {
 }
 
 func newTypeConfirm(title, detail, want, action string, run func() tea.Cmd) *typeConfirm {
-	in := textinput.New()
+	in := newInput()
 	in.Prompt = sDim.Render("> ")
 	in.Focus()
 	return &typeConfirm{title: title, detail: detail, want: want, action: action, input: in, run: run}
