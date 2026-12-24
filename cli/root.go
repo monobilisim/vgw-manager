@@ -11,7 +11,6 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
 
 	"github.com/monobilisim/vgw-manager/config"
@@ -74,8 +73,7 @@ func (a *app) rootCmd() *cobra.Command {
 			if err := a.load(); err != nil {
 				return err
 			}
-			_, err := tea.NewProgram(ui.NewModel(a.svc), tea.WithAltScreen()).Run()
-			return err
+			return ui.Run(a.svc)
 		},
 	}
 	pf := root.PersistentFlags()
