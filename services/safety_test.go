@@ -9,25 +9,25 @@ import (
 
 func TestCheckBucketDirEmpty(t *testing.T) {
 	dir := t.TempDir()
-	if err := checkBucketDirEmpty(dir); err != nil {
+	if err := checkBucketDirEmpty(listDir, dir); err != nil {
 		t.Fatalf("empty dir: %v", err)
 	}
 
 	if err := os.Mkdir(filepath.Join(dir, metaTmpDir), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkBucketDirEmpty(dir); err != nil {
+	if err := checkBucketDirEmpty(listDir, dir); err != nil {
 		t.Fatalf("dir with only %s: %v", metaTmpDir, err)
 	}
 
 	if err := os.WriteFile(filepath.Join(dir, ".hidden"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkBucketDirEmpty(dir); !errors.Is(err, ErrBucketNotEmpty) {
+	if err := checkBucketDirEmpty(listDir, dir); !errors.Is(err, ErrBucketNotEmpty) {
 		t.Fatalf("dir with object: %v, want ErrBucketNotEmpty", err)
 	}
 
-	if err := checkBucketDirEmpty(filepath.Join(dir, "missing")); err == nil || errors.Is(err, ErrBucketNotEmpty) {
+	if err := checkBucketDirEmpty(listDir, filepath.Join(dir, "missing")); err == nil || errors.Is(err, ErrBucketNotEmpty) {
 		t.Fatalf("missing dir: %v, want a non-nil inspection error", err)
 	}
 }

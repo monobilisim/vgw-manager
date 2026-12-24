@@ -26,6 +26,8 @@ type Service struct {
 	ZFS   Runner
 	VGW   *VersityGWService
 	Users *UserService
+	// ListDir lists the entries of a bucket directory (the emptiness check before a delete).
+	ListDir func(dir string) ([]string, error)
 
 	// plan collects the changes a dry run would make; nil runs them.
 	plan *[]string
@@ -73,9 +75,10 @@ func (s *Service) zfs(args ...string) ([]byte, error) {
 // New returns a Service for the configuration.
 func New(c *config.Config) *Service {
 	return &Service{
-		Cfg:   c,
-		ZFS:   ZFS{},
-		VGW:   NewVersityGWService(c),
-		Users: &UserService{Path: c.UsersJSONPath},
+		Cfg:     c,
+		ZFS:     ZFS{},
+		VGW:     NewVersityGWService(c),
+		Users:   &UserService{Path: c.UsersJSONPath},
+		ListDir: listDir,
 	}
 }

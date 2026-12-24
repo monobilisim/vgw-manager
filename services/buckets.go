@@ -165,7 +165,7 @@ func (s *Service) destroyDataset(name string) error {
 	if strings.TrimSpace(string(out)) != "yes" {
 		return fmt.Errorf("refusing to delete %s: dataset is not mounted", zfsPath)
 	}
-	if err := checkBucketDirEmpty(bucket.Mountpoint); err != nil {
+	if err := checkBucketDirEmpty(s.ListDir, bucket.Mountpoint); err != nil {
 		return err
 	}
 	if output, err := s.zfs("destroy", "--", zfsPath); err != nil {
@@ -174,14 +174,23 @@ func (s *Service) destroyDataset(name string) error {
 	return nil
 }
 
-func checkBucketDirEmpty(dir string) error {
+func listDir(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
+	names := make([]string, len(entries))
+	for i, e := range entries {
+		names[i] = e.Name()
+	}
+	return names, err
+}
+
+func checkBucketDirEmpty(list func(string) ([]string, error), dir string) error {
+	names, err := list(dir)
 	if err != nil {
 		return fmt.Errorf("failed to inspect bucket directory: %w", err)
 	}
-	for _, e := range entries {
-		if e.Name() != metaTmpDir {
-			return fmt.Errorf("%w: %s contains %q", ErrBucketNotEmpty, dir, e.Name())
+	for _, n := range names {
+		if n != metaTmpDir {
+			return fmt.Errorf("%w: %s contains %q", ErrBucketNotEmpty, dir, n)
 		}
 	}
 	return nil
