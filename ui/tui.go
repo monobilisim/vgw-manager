@@ -328,6 +328,10 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 	m.flash("", false)
 	switch k {
 	case "q":
+		if m.inDetail() {
+			m.flash("q quits from the list; esc goes back", false)
+			return nil
+		}
 		return tea.Quit
 	case "1", "2", "3", "4":
 		return m.switchTab(int(k[0] - '1'))
@@ -591,7 +595,8 @@ const helpText = `Global
   r               refresh
   ?               this help
   esc             back
-  q, ctrl+c       quit (in forms q is typed; ctrl+c still quits)
+  q               quit from a list (in forms q is typed)
+  ctrl+c          quit from anywhere
 
 Buckets
   enter           details: dataset, quota, owner, access (policy and ACL)

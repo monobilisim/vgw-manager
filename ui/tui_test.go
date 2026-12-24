@@ -176,6 +176,10 @@ func TestQuitAndBack(t *testing.T) {
 	m, _ := newTestModel(t, 80)
 	press(t, m, "enter")
 	want(t, m, "Buckets › acme-backup", "ACCESS")
+	press(t, m, "q")
+	if quitSeen {
+		t.Fatal("q in details must not quit")
+	}
 	press(t, m, "esc")
 	if m.buckets.detail != "" {
 		t.Fatal("esc must go back to the list")
