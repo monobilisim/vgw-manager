@@ -56,6 +56,12 @@ func Format(b int64) string {
 	return fmt.Sprintf("%.1f %s", v, suffix)
 }
 
+// Short prints a size the way zfs list does: "1.6T", "412G".
+func Short(b int64) string {
+	s := strings.TrimSuffix(strings.TrimSuffix(Format(b), "iB"), " B")
+	return strings.ReplaceAll(s, " ", "")
+}
+
 // Value is a size that reads from and writes to YAML as a human string.
 type Value int64
 

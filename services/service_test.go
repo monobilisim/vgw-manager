@@ -109,7 +109,7 @@ func TestProvisionRollsBackUser(t *testing.T) {
 func TestSetQuota(t *testing.T) {
 	svc, z, _ := newTestService(t)
 	c, err := svc.SetQuota("acme-web", "2T", false)
-	if err != nil || c.Old != 1<<40 || c.New != 2<<40 || len(c.Warnings) != 0 {
+	if err != nil || c.Old != 1<<40 || c.New != 2<<40 {
 		t.Fatalf("set: %+v %v", c, err)
 	}
 	want := []string{"set", "quota=2199023255552", "--", "tank/s3/buckets/acme-web"}
@@ -133,8 +133,15 @@ func TestSetQuota(t *testing.T) {
 	}
 
 	svc.Cfg.Limits.Quota.Min = 0
-	if c, err := svc.SetQuota("acme-web", "100G", false); err != nil || len(c.Warnings) != 1 {
-		t.Fatalf("below usage: %+v %v", c, err)
+	_, err = svc.SetQuota("acme-web", "100G", false)
+	if !errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), "quota 100G is below the used space 512G of acme-web; writes would stop") {
+		t.Fatalf("below usage: %v", err)
+	}
+	if _, err := svc.DryRun().SetQuota("acme-web", "100G", false); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("dry run below usage: %v", err)
+	}
+	if len(z.ran("set")) != 1 {
+		t.Fatalf("below usage ran zfs set: %v", z.ran("set"))
 	}
 	svc.Cfg.Limits.Quota.Required = false
 	if _, err := svc.SetQuota("acme-web", "", true); err != nil {

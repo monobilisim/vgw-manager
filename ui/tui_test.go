@@ -277,7 +277,7 @@ func TestInlineQuota(t *testing.T) {
 	press(t, m, "e")
 	clear(t, m, 2)
 	typeText(t, m, "1T")
-	want(t, m, "below the 1.6T already used")
+	want(t, m, "quota 1T is below the used space 1.6T of acme-logo")
 	clear(t, m, 2)
 	typeText(t, m, "3T")
 	dump("quota-inline", m)

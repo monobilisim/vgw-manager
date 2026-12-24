@@ -691,9 +691,7 @@ func (q *quotaEdit) changed(m *model) tea.Cmd {
 		q.issue = &issue{sev: sevErr, text: "enter a quota, e.g. 2T"}
 	case err != nil:
 		q.issue = &issue{sev: sevErr, text: errText(err)}
-	case n < q.used:
-		q.issue = &issue{sev: sevErr, text: short(n) + " is below the " + short(q.used) + " already used; writes would fail at once"}
-	case n < q.used+q.used/20:
+	case n >= q.used && n < q.used+q.used/20:
 		q.issue = &issue{sev: sevWarn, text: "only " + short(n-q.used) + " above the used space"}
 	}
 	if q.issue != nil && q.issue.sev == sevErr {
@@ -729,7 +727,7 @@ func (q *quotaEdit) key(m *model, msg tea.KeyMsg) tea.Cmd {
 			if err != nil {
 				return "", nil, nil, err
 			}
-			return fmt.Sprintf("quota of %s: %s → %s", name, quotaText(res.Old), short(res.New)), res.Warnings, nil, nil
+			return fmt.Sprintf("quota of %s: %s → %s", name, quotaText(res.Old), short(res.New)), nil, nil, nil
 		})
 	}
 	before := q.input.Value()

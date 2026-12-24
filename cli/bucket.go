@@ -128,7 +128,7 @@ func (a *app) bucketCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return a.done(res, res.Warnings, func() {
+		return a.done(res, nil, func() {
 			fmt.Fprintf(a.out, "Quota of %s changed from %s to %s.\n", res.Bucket, quotaText(res.Old), quotaText(res.New))
 		})
 	}}

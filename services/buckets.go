@@ -203,14 +203,14 @@ func (s *Service) GetDataset(name string) (*models.Bucket, error) {
 
 // QuotaChange is the result of SetQuota. Quotas are in bytes, 0 = none.
 type QuotaChange struct {
-	Bucket   string   `json:"bucket"`
-	Old      int64    `json:"oldQuotaBytes"`
-	New      int64    `json:"quotaBytes"`
-	Used     int64    `json:"usedBytes"`
-	Warnings []string `json:"warnings,omitempty"`
+	Bucket string `json:"bucket"`
+	Old    int64  `json:"oldQuotaBytes"`
+	New    int64  `json:"quotaBytes"`
+	Used   int64  `json:"usedBytes"`
 }
 
 // SetQuota changes a bucket's ZFS quota within the limits (zfs set quota=<bytes>).
+// A quota below the space already used is refused.
 // An empty input uses limits.quota.default; unlimited removes the quota if the limits allow it.
 func (s *Service) SetQuota(name, input string, unlimited bool) (QuotaChange, error) {
 	c := QuotaChange{Bucket: name}
@@ -227,7 +227,7 @@ func (s *Service) SetQuota(name, input string, unlimited bool) (QuotaChange, err
 	}
 	c.Old, c.New, c.Used = b.QuotaBytes, quota, b.UsedBytes
 	if quota > 0 && quota < b.UsedBytes {
-		c.Warnings = append(c.Warnings, fmt.Sprintf("quota %s is below the %s already used; writes will fail", size.Format(quota), size.Format(b.UsedBytes)))
+		return c, fmt.Errorf("%w: quota %s is below the used space %s of %s; writes would stop", ErrInvalidInput, size.Short(quota), size.Short(b.UsedBytes), name)
 	}
 	value := "none"
 	if quota > 0 {

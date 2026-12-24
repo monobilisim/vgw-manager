@@ -34,11 +34,7 @@ var (
 )
 
 // short prints a size the way zfs list does: "1.6T", "412G".
-func short(b int64) string {
-	s := size.Format(b)
-	s = strings.TrimSuffix(strings.TrimSuffix(s, "iB"), " B")
-	return strings.ReplaceAll(s, " ", "")
-}
+func short(b int64) string { return size.Short(b) }
 
 func itoa(n int) string { return strconv.Itoa(n) }
 

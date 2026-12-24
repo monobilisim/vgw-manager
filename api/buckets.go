@@ -96,7 +96,7 @@ func (h *handler) handleSetQuota(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	done(w, svc, http.StatusOK, res, res.Warnings)
+	done(w, svc, http.StatusOK, res, nil)
 }
 
 // ownerRequest is the JSON body for POST /v1/buckets/{name}/owner. KeepPolicy
