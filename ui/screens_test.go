@@ -115,7 +115,7 @@ func TestScreens(t *testing.T) {
 	press(t, m, "enter")
 	save("17-user-detail", m)
 	press(t, m, "esc", "d")
-	save("18-confirm-delete-user", m)
+	save("18-delete-user-refused", m)
 	press(t, m, "esc")
 
 	press(t, m, "3")
