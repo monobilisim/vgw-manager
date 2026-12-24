@@ -494,7 +494,7 @@ func (y *yesNo) hints(m *model) string {
 type textView struct {
 	title, body, copy, copyWhat string
 	copied                      bool
-	offset, room                int
+	offset                      int
 }
 
 func (t *textView) update(m *model, msg tea.KeyMsg) (bool, tea.Cmd) {
@@ -517,7 +517,6 @@ func (t *textView) update(m *model, msg tea.KeyMsg) (bool, tea.Cmd) {
 func (t *textView) view(m *model, width, height int) string {
 	lines := strings.Split(strings.TrimRight(t.body, "\n"), "\n")
 	room := max(1, height-4)
-	t.room = room
 	t.offset = min(t.offset, max(0, len(lines)-room))
 	end := min(len(lines), t.offset+room)
 	s := sTitle.Render(t.title) + "\n\n" + strings.Join(lines[t.offset:end], "\n") + "\n"
@@ -529,7 +528,8 @@ func (t *textView) view(m *model, width, height int) string {
 
 func (t *textView) hints(m *model) string {
 	h := "esc close"
-	if t.room > 0 && strings.Count(strings.TrimRight(t.body, "\n"), "\n")+1 > t.room {
+	// the body gets the screen minus header, tabs, title and footer
+	if strings.Count(strings.TrimRight(t.body, "\n"), "\n")+1 > m.height-7 {
 		h = "↑↓ scroll · " + h
 	}
 	if t.copy != "" {
