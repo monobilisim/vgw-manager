@@ -37,6 +37,7 @@ func TestScreens(t *testing.T) {
 		m := newModel(svc)
 		m.host = "s3-demo"
 		sized(m, 100, 30)
+		m.buckets.loading, m.users.loading = true, true
 		save("00-loading", m)
 		pool, bs, _ := svc.ListZFS()
 		m.Update(zfsMsg{pool, bs, nil})
@@ -159,7 +160,8 @@ func TestScreens(t *testing.T) {
 	save("29-audit-80", n)
 
 	help, _ := newTestModel(t, 100)
-	sized(help, 100, 44)
+	help.host = "s3-demo"
+	sized(help, 100, 30)
 	press(t, help, "?")
 	save("25-help", help)
 }

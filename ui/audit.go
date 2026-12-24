@@ -101,7 +101,7 @@ func (t *auditTab) view(m *model, width, height int) string {
 		}
 		return top + "\n\n" + sDim.Render("No finding matches. esc clears the filter; c, w, i show hidden severities.")
 	}
-	cols := []column{{title: "SEV", width: 4}, {title: "TARGET", max: 20}, {title: "FINDING"}}
+	cols := []column{{title: "SEV", width: 4}, {title: "TARGET", max: 16}, {title: "FINDING"}}
 	var cells [][]cell
 	for _, f := range rows {
 		cells = append(cells, []cell{sevStyle(f.Severity), c(f.Target), c(f.Message)})

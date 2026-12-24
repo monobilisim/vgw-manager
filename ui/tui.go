@@ -533,7 +533,11 @@ func (m *model) footerView() string {
 			hints = packHints(hints, m.width) + "\n" + packHints(global, m.width)
 		}
 	}
-	hints = packHints(hints, m.width)
+	lines := strings.Split(hints, "\n")
+	for i, l := range lines {
+		lines[i] = packHints(l, m.width)
+	}
+	hints = strings.Join(lines, "\n")
 	var out []string
 	if m.status != "" {
 		st := sGreen
