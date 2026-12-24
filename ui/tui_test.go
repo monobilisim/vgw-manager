@@ -402,3 +402,19 @@ func TestGatewayDown(t *testing.T) {
 	dump("gateway-down", m)
 	want(t, m, "gateway unreachable", "503", "r retries", "acme-prod")
 }
+
+func TestDeleteUserWithBucketsIsRefused(t *testing.T) {
+	m, w := newTestModel(t, 80)
+	press(t, m, "2")
+	press(t, m, "d") // acme owns acme-backup and acme-logo
+	if m.overlay != nil {
+		t.Fatal("no confirmation for a user that owns buckets")
+	}
+	want(t, m, "acme owns acme-backup, acme-logo; change their owner first")
+	press(t, m, "G", "d")
+	want(t, m, "Delete user old-test?")
+	typeText(t, m, "old-test")
+	press(t, m, "enter")
+	want(t, m, "user old-test deleted")
+	_ = w
+}

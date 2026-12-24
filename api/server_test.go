@@ -148,7 +148,8 @@ func TestEndpoints(t *testing.T) {
 		{"PUT", "/v1/buckets/acme-web/quota?dryRun=true", `{"quota":"2T"}`, 200},
 		{"POST", "/v1/buckets/acme-web/owner?dryRun=true", `{"owner":"acme"}`, 200},
 		{"PATCH", "/v1/users/acme?dryRun=true", `{"newSecret":true}`, 200},
-		{"DELETE", "/v1/users/acme?dryRun=true", ``, 200},
+		{"DELETE", "/v1/users/acme", ``, 409},
+		{"DELETE", "/v1/users/globex?dryRun=true", ``, 200},
 		{"POST", "/v1/provision?dryRun=true", `{"access":"acme2","role":"user","bucket":"acme-two"}`, 200},
 	}
 	for _, tt := range tests {

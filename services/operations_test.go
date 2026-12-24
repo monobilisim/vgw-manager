@@ -195,3 +195,18 @@ func TestMakePublicNeedsOwner(t *testing.T) {
 		t.Fatalf("policy owner: %s", body)
 	}
 }
+
+func TestDeleteUserOwningBuckets(t *testing.T) {
+	svc, _, gw := newTestService(t)
+	gatewayWithBuckets(gw)
+	err := svc.DeleteUser("acme")
+	if !errors.Is(err, ErrUserOwnsBuckets) || !strings.Contains(err.Error(), "acme-api, acme-web") || !strings.Contains(err.Error(), "change their owner first") {
+		t.Fatalf("user with buckets: %v", err)
+	}
+	if m := gw.mutations(); len(m) != 0 {
+		t.Fatalf("refused delete must not change anything: %v", m)
+	}
+	if err := svc.DeleteUser("globex"); err != nil || len(gw.mutations()) != 1 {
+		t.Fatalf("user without buckets: %v %v", err, gw.mutations())
+	}
+}

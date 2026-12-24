@@ -25,7 +25,7 @@ func fail(w http.ResponseWriter, err error) {
 		status = http.StatusBadRequest
 	case errors.Is(err, services.ErrBucketNotFound), services.IsNotFound(err):
 		status = http.StatusNotFound
-	case errors.Is(err, services.ErrBucketNotEmpty):
+	case errors.Is(err, services.ErrBucketNotEmpty), errors.Is(err, services.ErrUserOwnsBuckets):
 		status = http.StatusConflict
 	}
 	if status != http.StatusInternalServerError {

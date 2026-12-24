@@ -26,7 +26,7 @@ func TestDryRunChangesNothing(t *testing.T) {
 		"user": func() error {
 			return svc.CreateUser(models.UserCreateRequest{Access: "initech", Secret: "x", Role: "user"})
 		},
-		"deluser": func() error { _, err := svc.DeleteUser("acme"); return err },
+		"deluser": func() error { return svc.DeleteUser("globex") },
 		"provision": func() error {
 			_, err := svc.Provision(ProvisionRequest{Access: "acme2", Role: "user", Bucket: "acme-two"})
 			return err

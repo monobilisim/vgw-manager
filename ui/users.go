@@ -374,20 +374,19 @@ func (m *model) editUserForm(u models.User) *form {
 
 func (m *model) deleteUser(u models.User) tea.Cmd {
 	access := u.Access
-	detail := access + " owns no bucket."
 	if names := m.ownedBy()[access]; len(names) > 0 {
-		detail = fmt.Sprintf("%s owns %s: %s. Those buckets stay, but their owner will not exist.", access, plural(len(names), "bucket"), strings.Join(names, ", "))
-	} else if m.ownedBy() == nil {
-		detail = "Owners are not loaded; buckets this user owns stay, without an existing owner."
+		m.flash(fmt.Sprintf("%s owns %s; change their owner first (o in Buckets)", access, strings.Join(names, ", ")), true)
+		return nil
 	}
-	tc := newTypeConfirm("Delete user "+access+"?", detail+" The secret stops working at once.", access, "delete user", func() tea.Cmd {
+	detail := access + " owns no bucket. The secret stops working at once."
+	tc := newTypeConfirm("Delete user "+access+"?", detail, access, "delete user", func() tea.Cmd {
 		return m.change("Delete user", func(s *services.Service) (string, []string, overlay, error) {
-			warns, err := s.DeleteUser(access)
-			return "user " + access + " deleted", warns, nil, err
+			return "user " + access + " deleted", nil, nil, s.DeleteUser(access)
 		})
 	})
 	tc.waiting = true
 	m.users.detail = ""
 	m.overlay = tc
-	return m.preview(func(s *services.Service) error { _, err := s.DeleteUser(access); return err })
+	// the dry run also refuses a user that owns buckets when owners were not loaded yet
+	return m.preview(func(s *services.Service) error { return s.DeleteUser(access) })
 }

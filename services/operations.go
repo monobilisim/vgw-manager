@@ -444,15 +444,15 @@ func (s *Service) UpdateUser(req models.UserUpdateRequest) error {
 	return s.do("gateway: update user "+req.Access, func() error { return s.VGW.UpdateUser(req) })
 }
 
-// DeleteUser deletes a gateway account. The gateway leaves its buckets
-// owned by the deleted account; the warnings name them.
-func (s *Service) DeleteUser(access string) ([]string, error) {
+// ErrUserOwnsBuckets is returned when a user to delete still owns buckets.
+var ErrUserOwnsBuckets = errors.New("user owns buckets")
+
+// DeleteUser deletes a gateway account. A user that still owns buckets is
+// refused: the gateway would leave them owned by an account that does not exist.
+func (s *Service) DeleteUser(access string) error {
 	owners, err := s.VGW.ListBucketOwners()
 	if err != nil {
-		return nil, err
-	}
-	if err := s.do("gateway: delete user "+access, func() error { return s.VGW.DeleteUser(access) }); err != nil {
-		return nil, err
+		return err
 	}
 	var owned []string
 	for _, o := range owners {
@@ -460,10 +460,10 @@ func (s *Service) DeleteUser(access string) ([]string, error) {
 			owned = append(owned, o.Name)
 		}
 	}
-	if len(owned) == 0 {
-		return nil, nil
+	if len(owned) > 0 {
+		return fmt.Errorf("%w: %s owns %s; change their owner first", ErrUserOwnsBuckets, access, strings.Join(owned, ", "))
 	}
-	return []string{fmt.Sprintf("buckets still owned by the deleted user: %s", strings.Join(owned, ", "))}, nil
+	return s.do("gateway: delete user "+access, func() error { return s.VGW.DeleteUser(access) })
 }
 
 func (s *Service) changeOwner(bucket, owner string) error {

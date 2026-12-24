@@ -113,14 +113,13 @@ func (h *handler) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	done(w, svc, http.StatusOK, res, nil)
 }
 
-// handleDeleteUser deletes a user; warnings name the buckets it still owns.
+// handleDeleteUser deletes a user; a user that owns buckets is refused with 409.
 func (h *handler) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	access := r.PathValue("access")
 	svc := h.svcFor(r)
-	warnings, err := svc.DeleteUser(access)
-	if err != nil {
+	if err := svc.DeleteUser(access); err != nil {
 		fail(w, err)
 		return
 	}
-	done(w, svc, http.StatusOK, map[string]any{"access": access, "status": "deleted", "warnings": warnings}, warnings)
+	done(w, svc, http.StatusOK, map[string]any{"access": access, "status": "deleted"}, nil)
 }

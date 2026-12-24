@@ -102,11 +102,10 @@ func (a *app) userCmd() *cobra.Command {
 		if err := a.confirm(fmt.Sprintf("Delete user %s?", args[0])); err != nil {
 			return err
 		}
-		warnings, err := a.svc.DeleteUser(args[0])
-		if err != nil {
+		if err := a.svc.DeleteUser(args[0]); err != nil {
 			return err
 		}
-		return a.done(map[string]any{"access": args[0], "deleted": true, "warnings": warnings}, warnings, func() {
+		return a.done(map[string]any{"access": args[0], "deleted": true}, nil, func() {
 			fmt.Fprintf(a.out, "User %s deleted.\n", args[0])
 		})
 	}}
