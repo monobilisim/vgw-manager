@@ -105,3 +105,42 @@ func TestProvisionRollsBackUser(t *testing.T) {
 		t.Fatalf("gateway requests: %v", m)
 	}
 }
+
+func TestSetQuota(t *testing.T) {
+	svc, z, _ := newTestService(t)
+	c, err := svc.SetQuota("acme-web", "2T", false)
+	if err != nil || c.Old != 1<<40 || c.New != 2<<40 || len(c.Warnings) != 0 {
+		t.Fatalf("set: %+v %v", c, err)
+	}
+	want := []string{"set", "quota=2199023255552", "--", "tank/s3/buckets/acme-web"}
+	if got := z.ran("set"); len(got) != 1 || !slices.Equal(got[0], want) {
+		t.Fatalf("set args: %v", got)
+	}
+
+	for _, in := range []string{"100G", "31T"} {
+		if _, err := svc.SetQuota("acme-web", in, false); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("%s: %v", in, err)
+		}
+	}
+	if _, err := svc.SetQuota("acme-web", "", true); !errors.Is(err, ErrInvalidInput) {
+		t.Errorf("unlimited with required: %v", err)
+	}
+	if _, err := svc.SetQuota("acme-missing", "1T", false); !errors.Is(err, ErrBucketNotFound) {
+		t.Errorf("missing: %v", err)
+	}
+	if len(z.ran("set")) != 1 {
+		t.Fatalf("refused changes ran zfs set: %v", z.ran("set"))
+	}
+
+	svc.Cfg.Limits.Quota.Min = 0
+	if c, err := svc.SetQuota("acme-web", "100G", false); err != nil || len(c.Warnings) != 1 {
+		t.Fatalf("below usage: %+v %v", c, err)
+	}
+	svc.Cfg.Limits.Quota.Required = false
+	if _, err := svc.SetQuota("acme-web", "", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := z.ran("set"); got[len(got)-1][1] != "quota=none" {
+		t.Fatalf("unlimited: %v", got)
+	}
+}

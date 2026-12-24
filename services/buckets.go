@@ -187,3 +187,41 @@ func (s *Service) GetDataset(name string) (*models.Bucket, error) {
 	}
 	return nil, fmt.Errorf("%w: %s", ErrBucketNotFound, name)
 }
+
+// QuotaChange is the result of SetQuota. Quotas are in bytes, 0 = none.
+type QuotaChange struct {
+	Bucket   string   `json:"bucket"`
+	Old      int64    `json:"oldQuotaBytes"`
+	New      int64    `json:"quotaBytes"`
+	Used     int64    `json:"usedBytes"`
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+// SetQuota changes a bucket's ZFS quota within the limits (zfs set quota=<bytes>).
+// An empty input uses limits.quota.default; unlimited removes the quota if the limits allow it.
+func (s *Service) SetQuota(name, input string, unlimited bool) (QuotaChange, error) {
+	c := QuotaChange{Bucket: name}
+	if err := validateBucketName(name); err != nil {
+		return c, err
+	}
+	quota, err := ResolveQuota(s.Cfg.Limits.Quota, input, unlimited)
+	if err != nil {
+		return c, err
+	}
+	b, err := s.GetDataset(name)
+	if err != nil {
+		return c, err
+	}
+	c.Old, c.New, c.Used = b.QuotaBytes, quota, b.UsedBytes
+	if quota > 0 && quota < b.UsedBytes {
+		c.Warnings = append(c.Warnings, fmt.Sprintf("quota %s is below the %s already used; writes will fail", size.Format(quota), size.Format(b.UsedBytes)))
+	}
+	value := "none"
+	if quota > 0 {
+		value = strconv.FormatInt(quota, 10)
+	}
+	if out, err := s.ZFS.Run("set", "quota="+value, "--", s.datasetPath(name)); err != nil {
+		return c, fmt.Errorf("failed to set quota: %w (output: %s)", err, string(out))
+	}
+	return c, nil
+}
