@@ -36,7 +36,7 @@ func (s *Service) Audit() ([]Finding, error) {
 	}
 	l := s.Cfg.Limits
 
-	pool, datasets, err := s.listZFS()
+	pool, datasets, err := s.ListZFS()
 	if err != nil {
 		return nil, err
 	}

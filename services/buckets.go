@@ -48,12 +48,12 @@ func quotaText(b int64) string {
 
 // ListDatasets returns the bucket datasets directly under zfsPoolBase, sorted by name.
 func (s *Service) ListDatasets() ([]models.Bucket, error) {
-	_, buckets, err := s.listZFS()
+	_, buckets, err := s.ListZFS()
 	return buckets, err
 }
 
-// listZFS returns zfsPoolBase itself and the bucket datasets directly under it.
-func (s *Service) listZFS() (pool models.Bucket, buckets []models.Bucket, err error) {
+// ListZFS returns zfsPoolBase itself and the bucket datasets directly under it.
+func (s *Service) ListZFS() (pool models.Bucket, buckets []models.Bucket, err error) {
 	output, err := s.ZFS.Run("list", "-Hp", "-o", "name,mountpoint,quota,used,avail,mounted", "-t", "filesystem", "-d", "1", s.Cfg.ZFSPoolBase)
 	if err != nil {
 		return pool, nil, fmt.Errorf("failed to list ZFS filesystems: %w (output: %s)", err, string(output))
