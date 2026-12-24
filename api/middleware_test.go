@@ -9,7 +9,7 @@ import (
 
 func TestAuthMiddlewareRequiresBearerScheme(t *testing.T) {
 	token := strings.Repeat("t", 32)
-	h := authHandler(token, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	h := tokenMiddleware(token)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 

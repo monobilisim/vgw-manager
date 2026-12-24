@@ -10,17 +10,17 @@ import (
 
 // ProvisionRequest holds the parameters for provisioning a user and bucket.
 type ProvisionRequest struct {
-	Access string
-	Secret string
-	Role   string
+	Access string `json:"access"`
+	Secret string `json:"secret"`
+	Role   string `json:"role"`
 
-	UserID    int
-	GroupID   int
-	ProjectID int
+	UserID    int `json:"userID"`
+	GroupID   int `json:"groupID"`
+	ProjectID int `json:"projectID"`
 
-	Bucket string
-	Quota  string
-	Owner  string
+	Bucket string `json:"bucket"`
+	Quota  string `json:"quota"`
+	Owner  string `json:"owner"`
 }
 
 // ProvisionSummary holds the result of a provisioning operation.

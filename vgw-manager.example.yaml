@@ -16,4 +16,8 @@ mountBase: "/tank/s3/buckets"
 
 # API Server
 apiListen: "127.0.0.1:8080"
+# Bearer token (at least 32 characters); required on every route when set.
 apiToken: "changeme-token"
+# apiTokenFile: /etc/vgw-manager.token  # read the token from a file instead
+# Clients allowed to call the API (CIDR); required for a non-loopback apiListen.
+# apiAllowedNetworks: ["10.0.0.0/8"]

@@ -16,6 +16,42 @@ var (
 	errInternalServerError = errors.New("internal server error")
 )
 
+// fail answers a service error with its HTTP status: 400 for invalid input,
+// 404 for a missing bucket, 409 for a non-empty bucket, else 500.
+func fail(w http.ResponseWriter, err error) {
+	status := http.StatusInternalServerError
+	switch {
+	case errors.Is(err, services.ErrInvalidInput):
+		status = http.StatusBadRequest
+	case errors.Is(err, services.ErrBucketNotFound), services.IsNotFound(err):
+		status = http.StatusNotFound
+	case errors.Is(err, services.ErrBucketNotEmpty):
+		status = http.StatusConflict
+	}
+	if status != http.StatusInternalServerError {
+		writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	writeError(w, status, err)
+}
+
+// svcFor returns the service for a request: a dry-run copy with ?dryRun=true.
+func (h *handler) svcFor(r *http.Request) *services.Service {
+	if r.URL.Query().Get("dryRun") == "true" {
+		return h.svc.DryRun()
+	}
+	return h.svc
+}
+
+// done answers a change: the planned actions for a dry run, otherwise v with status.
+func done(w http.ResponseWriter, svc *services.Service, status int, v any, warnings []string) {
+	if svc.IsDryRun() {
+		writeJSON(w, http.StatusOK, map[string]any{"dryRun": true, "actions": svc.Planned(), "warnings": warnings})
+		return
+	}
+	writeJSON(w, status, v)
+}
+
 // writeJSON encodes v as JSON and writes it with the given status code.
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")

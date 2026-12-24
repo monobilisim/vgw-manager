@@ -2,10 +2,8 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -86,17 +84,14 @@ func (a *app) serveCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if len(token) < 32 {
-				return errors.New("an apiToken of at least 32 characters is required to serve the API")
+			o := api.Options{Listen: a.cfg.APIListen, Token: token, AllowedNetworks: a.cfg.APIAllowedNetworks}
+			if listen != "" {
+				o.Listen = listen
 			}
-			if listen == "" {
-				listen = a.cfg.APIListen
+			if err := o.Check(); err != nil {
+				return err
 			}
-			if host, _, err := net.SplitHostPort(listen); err != nil || (host != "localhost" && !net.ParseIP(host).IsLoopback()) {
-				return fmt.Errorf("listen address %q is not a loopback address", listen)
-			}
-			srv := api.NewServer(a.base, token)
-			srv.Addr = listen
+			srv := api.NewServer(a.base, o)
 			return serve(srv)
 		}}
 	c.Flags().StringVar(&listen, "listen", "", "listen address (default apiListen, 127.0.0.1:8080)")
