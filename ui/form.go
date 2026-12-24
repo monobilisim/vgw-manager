@@ -6,7 +6,6 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/monobilisim/vgw-manager/services"
@@ -26,11 +25,36 @@ func errText(err error) string {
 
 // wrap breaks s to width and indents every line after the first.
 func wrap(s string, width, indent int) string {
-	lines := strings.Split(lipgloss.NewStyle().Width(max(10, width-indent)).Render(s), "\n")
+	lines := wordWrap(s, max(10, width-indent))
 	for i := 1; i < len(lines); i++ {
 		lines[i] = strings.Repeat(" ", indent) + lines[i]
 	}
 	return strings.Join(lines, "\n")
+}
+
+// wordWrap breaks s at spaces into lines of at most width cells; longer words are cut.
+func wordWrap(s string, width int) []string {
+	var lines []string
+	for _, para := range strings.Split(s, "\n") {
+		cur := ""
+		for _, word := range strings.Fields(para) {
+			switch {
+			case cur == "":
+				cur = word
+			case ansi.StringWidth(cur)+1+ansi.StringWidth(word) <= width:
+				cur += " " + word
+			default:
+				lines = append(lines, cur)
+				cur = word
+			}
+			for ansi.StringWidth(cur) > width {
+				lines = append(lines, ansi.Truncate(cur, width, ""))
+				cur = ansi.TruncateLeft(cur, width, "")
+			}
+		}
+		lines = append(lines, cur)
+	}
+	return lines
 }
 
 // planBox shows what a change will run, filled by a dry run of the service.
