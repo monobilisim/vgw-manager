@@ -73,7 +73,6 @@ func (s *Service) ListDatasets() ([]models.Bucket, error) {
 			QuotaBytes: quota,
 			UsedBytes:  used,
 			AvailBytes: avail,
-			Owner:      "-", // Don't use filesystem owner (usually root), rely on API
 			Dataset:    true,
 		})
 	}

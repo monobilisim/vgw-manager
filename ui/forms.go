@@ -434,7 +434,8 @@ func (m Model) handleChangeOwner() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	if err := m.svc.ChangeOwner(bucket, owner); err != nil {
+	warnings, err := m.svc.ChangeOwner(bucket, owner)
+	if err != nil {
 		m.errorMessage = fmt.Sprintf("Failed to change owner: %v", err)
 		return m, nil
 	}
@@ -448,6 +449,9 @@ func (m Model) handleChangeOwner() (tea.Model, tea.Cmd) {
 	}
 
 	m.successMessage = fmt.Sprintf("Owner for '%s' changed to '%s'", bucket, owner)
+	for _, w := range warnings {
+		m.successMessage += "\nWarning: " + w
+	}
 	m.currentView = m.returnView
 	m.cursor = 0
 

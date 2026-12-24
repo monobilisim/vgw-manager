@@ -5,93 +5,104 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 
 	"github.com/monobilisim/vgw-manager/models"
 	"github.com/monobilisim/vgw-manager/size"
 )
 
-// ListBuckets returns a merged list of ZFS and API buckets, sorted by name.
-// ZFS buckets are enriched with real owner info from the VersityGW API (via ACL).
-// Buckets that exist only in the API are added as placeholders.
-// Returns an error when both listings fail or a bucket policy cannot be read.
+// ListBuckets merges the ZFS datasets with the gateway's bucket list, sorted by name.
+// Owners come from the admin bucket list; buckets that exist only in the gateway
+// are added with Dataset false. Fails when both listings fail or a bucket's
+// access cannot be read.
 func (s *Service) ListBuckets() ([]models.Bucket, error) {
-	vgwService := s.VGW
-
 	buckets, zfsErr := s.ListDatasets()
 	if zfsErr != nil {
 		buckets = []models.Bucket{}
 	}
-
-	apiBuckets, apiErr := vgwService.ListBuckets()
-	if apiErr == nil {
-		// Create map for fast lookup of ZFS buckets
-		zfsMap := make(map[string]*models.Bucket)
-		for i := range buckets {
-			zfsMap[buckets[i].Name] = &buckets[i]
+	owners, apiErr := s.VGW.ListBucketOwners()
+	if apiErr != nil {
+		if zfsErr != nil {
+			return nil, fmt.Errorf("listing buckets: ZFS(%v) API(%v)", zfsErr, apiErr)
 		}
+		return buckets, nil
+	}
 
-		// Create map for API info
-		apiMap := make(map[string]BucketInfo)
-		for _, b := range apiBuckets {
-			apiMap[b.Name] = b
+	index := make(map[string]int, len(buckets))
+	for i := range buckets {
+		index[buckets[i].Name] = i
+	}
+	for _, o := range owners {
+		if i, ok := index[o.Name]; ok {
+			buckets[i].Owner = o.Owner
+			continue
 		}
-
-		// Update existing ZFS buckets with owner info
-		for i := range buckets {
-			if info, ok := apiMap[buckets[i].Name]; ok {
-				if info.Owner != "" {
-					buckets[i].Owner = info.Owner
-				}
-			}
-
-			// Fetch TRUE owner from ACL
-			trueOwner, err := vgwService.GetBucketOwner(buckets[i].Name)
-			if err == nil && trueOwner != "" {
-				buckets[i].Owner = trueOwner
-			}
-
-			buckets[i].Public, err = bucketIsPublic(vgwService, buckets[i].Name)
-			if err != nil {
-				return nil, fmt.Errorf("checking bucket %q policy: %w", buckets[i].Name, err)
-			}
+		buckets = append(buckets, models.Bucket{
+			Name: o.Name, Mountpoint: "-", Quota: "-", Used: "-", Available: "-", Owner: o.Owner,
+		})
+	}
+	for i := range buckets {
+		access, err := s.BucketAccess(buckets[i].Name)
+		if err != nil {
+			return nil, fmt.Errorf("checking bucket %q access: %w", buckets[i].Name, err)
 		}
-
-		// Add buckets that exist in API but NOT in ZFS
-		for _, apiBucket := range apiBuckets {
-			if _, exists := zfsMap[apiBucket.Name]; !exists {
-				newBucket := models.Bucket{
-					Name:       apiBucket.Name,
-					Mountpoint: "-",
-					Quota:      "-",
-					Used:       "-",
-					Available:  "-",
-					Owner:      apiBucket.Owner,
-				}
-
-				trueOwner, err := vgwService.GetBucketOwner(apiBucket.Name)
-				if err == nil && trueOwner != "" {
-					newBucket.Owner = trueOwner
-				}
-
-				newBucket.Public, err = bucketIsPublic(vgwService, apiBucket.Name)
-				if err != nil {
-					return nil, fmt.Errorf("checking bucket %q policy: %w", apiBucket.Name, err)
-				}
-
-				buckets = append(buckets, newBucket)
-			}
-		}
-	} else if zfsErr != nil {
-		// If both failed, then we have a real error
-		return nil, fmt.Errorf("listing buckets: ZFS(%v) API(%v)", zfsErr, apiErr)
+		buckets[i].Public = access.Public
 	}
 
 	sort.Slice(buckets, func(i, j int) bool {
 		return buckets[i].Name < buckets[j].Name
 	})
-
 	return buckets, nil
+}
+
+// Access describes who besides the owner can reach a bucket. A bucket is public
+// when its policy allows Principal "*" or its ACL grants the AllUsers group.
+type Access struct {
+	Policy          string     `json:"policy,omitempty"`
+	PolicyPublic    bool       `json:"policyPublic"`
+	ACLPublicGrants []ACLGrant `json:"aclPublicGrants"`
+	Public          bool       `json:"public"`
+}
+
+// BucketAccess reads a bucket's policy and ACL.
+func (s *Service) BucketAccess(name string) (Access, error) {
+	a := Access{ACLPublicGrants: []ACLGrant{}}
+	policy, err := s.VGW.GetBucketPolicy(name)
+	switch {
+	case err == nil:
+		a.Policy = policy
+		if a.PolicyPublic, err = policyGrantsPublicAccess(policy); err != nil {
+			return a, err
+		}
+	case !IsNotFound(err):
+		return a, err
+	}
+	grants, err := s.VGW.GetBucketACL(name)
+	if err != nil {
+		return a, err
+	}
+	for _, g := range grants {
+		if g.Public() {
+			a.ACLPublicGrants = append(a.ACLPublicGrants, g)
+		}
+	}
+	a.Public = a.PolicyPublic || len(a.ACLPublicGrants) > 0
+	return a, nil
+}
+
+// bucketOwner returns the owner stored in the bucket's ACL ("" when it has none).
+func (s *Service) bucketOwner(name string) (string, error) {
+	owners, err := s.VGW.ListBucketOwners()
+	if err != nil {
+		return "", err
+	}
+	for _, o := range owners {
+		if o.Name == name {
+			return o.Owner, nil
+		}
+	}
+	return "", fmt.Errorf("%w: %s", ErrBucketNotFound, name)
 }
 
 type bucketPolicy struct {
@@ -99,63 +110,43 @@ type bucketPolicy struct {
 }
 
 type bucketPolicyStatement struct {
+	Effect    string          `json:"Effect"`
 	Principal json.RawMessage `json:"Principal"`
 }
 
-// bucketIsPublic reports whether a bucket policy grants access to everyone.
-// A missing policy or a policy limited to named principals is private.
-func bucketIsPublic(vgwService *VersityGWService, name string) (bool, error) {
-	policy, err := vgwService.GetBucketPolicy(name)
-	if err == nil {
-		return policyGrantsPublicAccess(policy)
-	}
-	if IsNotFound(err) {
-		return false, nil
-	}
-	return false, err
-}
-
+// policyGrantsPublicAccess reports whether a policy has an Allow statement for
+// Principal "*" (as a string, a list, or {"AWS": ...}).
 func policyGrantsPublicAccess(policy string) (bool, error) {
 	var document bucketPolicy
 	if err := json.Unmarshal([]byte(policy), &document); err != nil {
 		return false, fmt.Errorf("parsing bucket policy: %w", err)
 	}
-
 	for _, statement := range document.Statements {
-		var principal string
-		if json.Unmarshal(statement.Principal, &principal) == nil && principal == "*" {
+		if statement.Effect == "Allow" && principalIsEveryone(statement.Principal) {
 			return true, nil
 		}
+	}
+	return false, nil
+}
 
-		var principals map[string]json.RawMessage
-		if json.Unmarshal(statement.Principal, &principals) == nil {
-			for _, value := range principals {
-				if json.Unmarshal(value, &principal) == nil && principal == "*" {
-					return true, nil
-				}
-
-				var values []string
-				if json.Unmarshal(value, &values) == nil {
-					for _, value := range values {
-						if value == "*" {
-							return true, nil
-						}
-					}
-				}
-			}
-		}
-
-		var principalList []string
-		if json.Unmarshal(statement.Principal, &principalList) == nil {
-			for _, principal := range principalList {
-				if principal == "*" {
-					return true, nil
-				}
+func principalIsEveryone(raw json.RawMessage) bool {
+	var one string
+	if json.Unmarshal(raw, &one) == nil {
+		return one == "*"
+	}
+	var list []string
+	if json.Unmarshal(raw, &list) == nil {
+		return slices.Contains(list, "*")
+	}
+	var byType map[string]json.RawMessage
+	if json.Unmarshal(raw, &byType) == nil {
+		for _, v := range byType {
+			if principalIsEveryone(v) {
+				return true
 			}
 		}
 	}
-
-	return false, nil
+	return false
 }
 
 // DeleteBucket deletes an empty bucket and returns where it lived ("zfs" or
@@ -221,9 +212,24 @@ func (s *Service) CreateBucket(req models.BucketCreateRequest) error {
 	return nil
 }
 
-// ChangeOwner gives a bucket to another user.
-func (s *Service) ChangeOwner(bucket, owner string) error {
-	return s.VGW.ChangeBucketOwner(bucket, owner)
+// ChangeOwner gives a bucket to another user. The gateway replaces the ACL
+// and deletes the bucket policy; the returned warnings say what was lost.
+func (s *Service) ChangeOwner(bucket, owner string) ([]string, error) {
+	access, err := s.BucketAccess(bucket)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.VGW.ChangeBucketOwner(bucket, owner); err != nil {
+		return nil, err
+	}
+	var warnings []string
+	if access.Policy != "" {
+		warnings = append(warnings, "the bucket policy was deleted by the owner change")
+	}
+	if access.Public {
+		warnings = append(warnings, "the bucket was public and is private now; make it public again if needed")
+	}
+	return warnings, nil
 }
 
 // MakePublic resolves the bucket owner (if empty), generates a public
@@ -234,9 +240,11 @@ func (s *Service) MakePublic(name, owner string) error {
 	}
 	if owner == "" {
 		var err error
-		owner, err = s.VGW.GetBucketOwner(name)
-		if err != nil || owner == "" {
-			return fmt.Errorf("failed to resolve owner for policy generation")
+		if owner, err = s.bucketOwner(name); err != nil {
+			return err
+		}
+		if owner == "" {
+			return fmt.Errorf("%w: bucket %s has no owner, give one with --owner", ErrInvalidInput, name)
 		}
 	}
 	policy, err := GeneratePublicPolicy(name, owner)

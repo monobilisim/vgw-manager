@@ -37,8 +37,8 @@ func (f *fakeZFS) ran(sub string) [][]string {
 	return out
 }
 
-// fakeGW is a VersityGW stand-in. Responses are keyed by "METHOD /path" (query ignored);
-// unknown requests answer 200 with an empty body.
+// fakeGW is a VersityGW stand-in. Responses are keyed by "METHOD /path?query" or
+// "METHOD /path"; unknown requests answer 200 with an empty body.
 type fakeGW struct {
 	reqs   []string
 	bodies []string
@@ -55,7 +55,11 @@ func (g *fakeGW) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	b, _ := io.ReadAll(r.Body)
 	g.reqs = append(g.reqs, key+"?"+r.URL.RawQuery)
 	g.bodies = append(g.bodies, string(b))
-	if res, ok := g.resp[key]; ok {
+	res, ok := g.resp[key+"?"+strings.TrimSuffix(r.URL.RawQuery, "=")]
+	if !ok {
+		res, ok = g.resp[key]
+	}
+	if ok {
 		w.WriteHeader(res.status)
 		io.WriteString(w, res.body)
 	}

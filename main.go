@@ -252,9 +252,13 @@ func main() {
 			fmt.Fprintln(os.Stderr, "Error: --bucket and --owner are required for change-owner")
 			os.Exit(1)
 		}
-		if err := svc.ChangeOwner(*bucketName, *bucketOwner); err != nil {
+		warnings, err := svc.ChangeOwner(*bucketName, *bucketOwner)
+		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error changing owner: %v\n", err)
 			os.Exit(1)
+		}
+		for _, w := range warnings {
+			fmt.Fprintln(os.Stderr, "Warning:", w)
 		}
 		fmt.Printf("Owner of bucket '%s' changed to '%s'.\n", *bucketName, *bucketOwner)
 		return

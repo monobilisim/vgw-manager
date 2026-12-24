@@ -337,72 +337,78 @@ func (s *VersityGWService) GetBucketPolicy(bucket string) (string, error) {
 	return string(body), nil
 }
 
-// BucketInfo represents a bucket in the list response
-type BucketInfo struct {
-	Name         string `xml:"Name"`
-	CreationDate string `xml:"CreationDate"`
-	Owner        string `xml:"Owner"`
+// BucketOwner is one entry of the admin bucket list. Owner is empty when the
+// bucket has no ACL, for example after a failed owner assignment.
+type BucketOwner struct {
+	Name  string `xml:"Name"`
+	Owner string `xml:"Owner"`
 }
 
-// ListBuckets lists all buckets via VersityGW admin API
-func (s *VersityGWService) ListBuckets() ([]BucketInfo, error) {
-	url := fmt.Sprintf("%s/", s.endpoint)
-	httpReq, err := http.NewRequest(http.MethodGet, url, nil)
+// ListBucketOwners lists every bucket with the owner stored in its ACL
+// (admin API PATCH /list-buckets). Unlike GET ?acl it does not report
+// ownerless buckets as owned by the root account.
+func (s *VersityGWService) ListBucketOwners() ([]BucketOwner, error) {
+	httpReq, err := http.NewRequest(http.MethodPatch, s.buildURL("/list-buckets", nil), nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
-
 	body, err := s.signAndSend(httpReq, []byte{})
 	if err != nil {
 		return nil, err
 	}
-
-	// Wrapper for standard S3 ListBuckets response
-	type ListAllMyBucketsResult struct {
-		Buckets struct {
-			Bucket []BucketInfo `xml:"Bucket"`
-		} `xml:"Buckets"`
+	var result struct {
+		Buckets []BucketOwner `xml:"Buckets"`
 	}
-
-	var result ListAllMyBucketsResult
 	if err := xml.Unmarshal(body, &result); err != nil {
-		return nil, fmt.Errorf("failed to parse list buckets response: %w", err)
+		return nil, fmt.Errorf("failed to parse list-buckets response: %w", err)
 	}
-
-	return result.Buckets.Bucket, nil
+	return result.Buckets, nil
 }
 
-// GetBucketOwner retrieves the true bucket owner by checking the ACL
-func (s *VersityGWService) GetBucketOwner(bucket string) (string, error) {
-	if err := validateBucketName(bucket); err != nil {
-		return "", err
-	}
-	url := fmt.Sprintf("%s/%s?acl", s.endpoint, bucket)
-	httpReq, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		return "", fmt.Errorf("failed to create request: %w", err)
-	}
+// ACLGrant is one grant of a bucket ACL. Grantee is an access key or a group URI.
+type ACLGrant struct {
+	Grantee    string `json:"grantee"`
+	Permission string `json:"permission"`
+}
 
+// allUsersURI is the AllUsers group; older gateways show it as the ID "all-users".
+const allUsersURI = "http://acs.amazonaws.com/groups/global/AllUsers"
+
+// Public reports whether the grant is to everyone.
+func (g ACLGrant) Public() bool {
+	return g.Grantee == allUsersURI || g.Grantee == "all-users"
+}
+
+// GetBucketACL returns the grants of a bucket ACL (S3 GET ?acl).
+func (s *VersityGWService) GetBucketACL(bucket string) ([]ACLGrant, error) {
+	if err := validateBucketName(bucket); err != nil {
+		return nil, err
+	}
+	httpReq, err := http.NewRequest(http.MethodGet, fmt.Sprintf("%s/%s?acl", s.endpoint, bucket), nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
 	body, err := s.signAndSend(httpReq, []byte{})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-
-	// Parse XML safely
-	type Grantee struct {
-		ID string `xml:"ID"`
+	var acl struct {
+		Grants []struct {
+			ID         string `xml:"Grantee>ID"`
+			URI        string `xml:"Grantee>URI"`
+			Permission string `xml:"Permission"`
+		} `xml:"AccessControlList>Grant"`
 	}
-	type Owner struct {
-		ID string `xml:"ID"`
-	}
-	type AccessControlPolicy struct {
-		Owner Owner `xml:"Owner"`
-	}
-
-	var acl AccessControlPolicy
 	if err := xml.Unmarshal(body, &acl); err != nil {
-		return "", fmt.Errorf("failed to parse ACL: %w", err)
+		return nil, fmt.Errorf("failed to parse ACL: %w", err)
 	}
-
-	return acl.Owner.ID, nil
+	grants := make([]ACLGrant, 0, len(acl.Grants))
+	for _, g := range acl.Grants {
+		grantee := g.ID
+		if g.URI != "" {
+			grantee = g.URI
+		}
+		grants = append(grants, ACLGrant{Grantee: grantee, Permission: g.Permission})
+	}
+	return grants, nil
 }
