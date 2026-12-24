@@ -41,7 +41,7 @@ type Bucket struct {
 type World struct {
 	mu        sync.Mutex
 	Base      string // zfsPoolBase
-	MountDir  string
+	MountDir  string // mountBase; the directories are simulated, nothing is created there
 	PoolSize  int64
 	UsersPath string
 	// Latency delays every gateway request; zfs commands wait a quarter of it.
@@ -53,11 +53,11 @@ type World struct {
 	users   map[string]models.User
 }
 
-// New returns an empty world that keeps its users.json and bucket directories in dir.
+// New returns an empty world that keeps its users.json in dir.
 func New(dir string) *World {
 	return &World{
 		Base:      "tank/s3/buckets",
-		MountDir:  filepath.Join(dir, "buckets"),
+		MountDir:  "/tank/s3/buckets",
 		PoolSize:  100 << 40,
 		UsersPath: filepath.Join(dir, "users.json"),
 		buckets:   map[string]*Bucket{},
@@ -73,18 +73,26 @@ func (w *World) AddUser(u models.User) {
 	w.saveUsers()
 }
 
-// AddBucket adds a bucket; a dataset gets a directory that holds a file when Used > 0.
+// AddBucket adds a bucket. Its directory looks empty unless Used > 0.
 func (w *World) AddBucket(b Bucket) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.buckets[b.Name] = &b
-	if b.Dataset {
-		dir := filepath.Join(w.MountDir, b.Name)
-		_ = os.MkdirAll(dir, 0o755)
-		if b.Used > 0 {
-			_ = os.WriteFile(filepath.Join(dir, "object"), nil, 0o644)
-		}
+}
+
+// ListDir answers the bucket emptiness check from the simulated directories.
+func (w *World) ListDir(dir string) ([]string, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	name, ok := strings.CutPrefix(dir, w.MountDir+"/")
+	b := w.buckets[name]
+	if !ok || b == nil || !b.Dataset {
+		return nil, fmt.Errorf("open %s: no such file or directory", dir)
 	}
+	if b.Used > 0 {
+		return []string{"object"}, nil
+	}
+	return nil, nil
 }
 
 // Bucket returns a copy of one bucket.
@@ -130,6 +138,7 @@ func (w *World) Service(dir string) (svc *services.Service, stop func(), err err
 	}
 	svc = services.New(loaded)
 	svc.ZFS = w
+	svc.ListDir = w.ListDir
 	return svc, srv.Close, nil
 }
 
@@ -174,7 +183,6 @@ func (w *World) Run(args ...string) ([]byte, error) {
 			}
 		}
 		w.buckets[name] = nb
-		_ = os.MkdirAll(filepath.Join(w.MountDir, name), 0o755)
 		return nil, nil
 	case "set":
 		v, _ := strings.CutPrefix(args[1], "quota=")
@@ -186,7 +194,6 @@ func (w *World) Run(args ...string) ([]byte, error) {
 		return nil, nil
 	case "destroy":
 		delete(w.buckets, name)
-		_ = os.RemoveAll(filepath.Join(w.MountDir, name))
 		return nil, nil
 	}
 	return fail("unknown zfs command %q\n", args[0])

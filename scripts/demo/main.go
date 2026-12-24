@@ -1,6 +1,6 @@
 // Command demo opens the vgw-manager TUI on a made-up VersityGW and zfs pool.
-// Nothing real is touched: the gateway is an in-process fake, zfs is simulated
-// and users.json, the config and bucket directories live in a temp directory.
+// Nothing real is touched: the gateway is an in-process fake, zfs and the bucket
+// directories are simulated, users.json and the config live in a temp directory.
 //
 //	go run ./scripts/demo              # fake gateway answers after 300ms
 //	go run ./scripts/demo -dry-run     # the same with --dry-run
