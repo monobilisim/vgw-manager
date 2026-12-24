@@ -110,7 +110,7 @@ func (t *auditTab) view(m *model, width, height int) string {
 }
 
 func (t *auditTab) hints(m *model) string {
-	return "enter go to item · f fix · c/w/i show/hide severity · r run again"
+	return "enter go to item · f fix · c/w/i show/hide severity"
 }
 
 func (t *auditTab) key(m *model, msg tea.KeyMsg) tea.Cmd {

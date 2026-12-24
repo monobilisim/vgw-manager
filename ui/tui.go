@@ -528,6 +528,9 @@ func (m *model) footerView() string {
 			hints = m.setting.hints(m)
 		}
 		global := "/ filter · r refresh · : actions · ? help · q quit"
+		if m.tab == tabAudit {
+			global = "/ filter · r run again · : actions · ? help · q quit"
+		}
 		if m.tab == tabSettings {
 			global = ": actions · ? help · q quit"
 		}
