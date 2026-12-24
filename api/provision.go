@@ -6,18 +6,17 @@ import (
 	"github.com/monobilisim/vgw-manager/services"
 )
 
-// handleProvision creates a user, a bucket, and sets the bucket owner in one call.
-func handleProvision(w http.ResponseWriter, r *http.Request) {
+// handleProvision creates a user and a bucket owned by it in one call.
+func (h *handler) handleProvision(w http.ResponseWriter, r *http.Request) {
 	var req services.ProvisionRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-
-	summary, err := services.Provision(req)
+	svc := h.svcFor(r)
+	summary, err := svc.Provision(req)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
+		fail(w, err)
 		return
 	}
-
-	writeJSON(w, http.StatusCreated, summary)
+	done(w, svc, http.StatusCreated, summary, summary.Warnings)
 }

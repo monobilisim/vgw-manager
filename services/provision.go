@@ -10,17 +10,17 @@ import (
 
 // ProvisionRequest holds the parameters for provisioning a user and bucket.
 type ProvisionRequest struct {
-	Access string
-	Secret string
-	Role   string
+	Access string `json:"access"`
+	Secret string `json:"secret"`
+	Role   string `json:"role"`
 
-	UserID    int
-	GroupID   int
-	ProjectID int
+	UserID    int `json:"userID"`
+	GroupID   int `json:"groupID"`
+	ProjectID int `json:"projectID"`
 
-	Bucket string
-	Quota  string
-	Owner  string
+	Bucket string `json:"bucket"`
+	Quota  string `json:"quota"`
+	Owner  string `json:"owner"`
 }
 
 // ProvisionSummary holds the result of a provisioning operation.
@@ -33,15 +33,17 @@ type ProvisionSummary struct {
 	GroupID   int `json:"groupID"`
 	ProjectID int `json:"projectID"`
 
-	Bucket string `json:"bucket"`
-	Quota  string `json:"quota"`
-	Owner  string `json:"owner"`
+	Bucket     string `json:"bucket"`
+	Quota      string `json:"quota"`
+	QuotaBytes int64  `json:"quotaBytes"`
+	Owner      string `json:"owner"`
 
-	SecretGenerated bool `json:"secretGenerated"`
+	SecretGenerated bool     `json:"secretGenerated"`
+	Warnings        []string `json:"warnings,omitempty"`
 }
 
 // Provision creates a user, creates a bucket, and sets the bucket owner.
-func Provision(req ProvisionRequest) (ProvisionSummary, error) {
+func (s *Service) Provision(req ProvisionRequest) (ProvisionSummary, error) {
 	summary := ProvisionSummary{}
 
 	if req.Access == "" {
@@ -54,22 +56,22 @@ func Provision(req ProvisionRequest) (ProvisionSummary, error) {
 		return summary, fmt.Errorf("%w: role must be admin, user, or userplus", ErrInvalidInput)
 	}
 	if req.Bucket == "" {
-		return summary, fmt.Errorf("%w: bucket name is required (use --bucket)", ErrInvalidInput)
-	}
-	if err := validateBucketName(req.Bucket); err != nil {
-		return summary, err
-	}
-	if req.Quota == "" {
-		return summary, fmt.Errorf("%w: quota is required (use --quota, e.g. 2T)", ErrInvalidInput)
-	}
-	if err := validateQuota(req.Quota); err != nil {
-		return summary, err
+		return summary, fmt.Errorf("%w: bucket name is required", ErrInvalidInput)
 	}
 	if req.Owner == "" {
 		req.Owner = req.Access
 	}
 	if !validAccessKey(req.Owner) {
 		return summary, fmt.Errorf("%w: invalid owner access key", ErrInvalidInput)
+	}
+	if req.Owner != req.Access {
+		if _, err := s.Users.GetUser(req.Owner); err != nil {
+			return summary, fmt.Errorf("%w: owner %s does not exist", ErrInvalidInput, req.Owner)
+		}
+	}
+	quota, warnings, err := s.prepareBucket(models.BucketCreateRequest{Name: req.Bucket, Quota: req.Quota})
+	if err != nil {
+		return summary, err
 	}
 
 	secretGenerated := false
@@ -78,7 +80,7 @@ func Provision(req ProvisionRequest) (ProvisionSummary, error) {
 		secretGenerated = true
 	}
 
-	vgwService := NewVersityGWService()
+	vgwService := s.VGW
 
 	userReq := models.UserCreateRequest{
 		Access:    req.Access,
@@ -89,17 +91,11 @@ func Provision(req ProvisionRequest) (ProvisionSummary, error) {
 		ProjectID: req.ProjectID,
 	}
 
-	if err := vgwService.CreateUser(userReq); err != nil {
+	if err := s.CreateUser(userReq); err != nil {
 		return summary, fmt.Errorf("failed to create user: %w", err)
 	}
 
-	bucketReq := models.BucketCreateRequest{
-		Name:  req.Bucket,
-		Quota: req.Quota,
-		Owner: req.Owner,
-	}
-
-	if err := CreateBucketWithOwner(bucketReq); err != nil {
+	if err := s.createBucket(req.Bucket, quota, req.Owner); err != nil {
 		if rbErr := vgwService.DeleteUser(req.Access); rbErr != nil {
 			return summary, fmt.Errorf("failed to create bucket: %w (rollback failed, user %s left in place: %v)", err, req.Access, rbErr)
 		}
@@ -114,9 +110,11 @@ func Provision(req ProvisionRequest) (ProvisionSummary, error) {
 		GroupID:         req.GroupID,
 		ProjectID:       req.ProjectID,
 		Bucket:          req.Bucket,
-		Quota:           req.Quota,
+		Quota:           quotaText(quota),
+		QuotaBytes:      quota,
 		Owner:           req.Owner,
 		SecretGenerated: secretGenerated,
+		Warnings:        warnings,
 	}
 
 	return summary, nil

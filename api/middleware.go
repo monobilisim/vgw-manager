@@ -1,15 +1,11 @@
 package api
 
 import (
-	"crypto/subtle"
 	"errors"
 	"log/slog"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
-
-	"github.com/monobilisim/vgw-manager/config"
 )
 
 // mu serializes all mutating operations (ZFS and users.json are not safe
@@ -25,29 +21,12 @@ func mutating(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// chain wraps a handler with the given middlewares (outermost first).
+// chain wraps a handler with the given middlewares; the last one is outermost.
 func chain(h http.Handler, mws ...func(http.Handler) http.Handler) http.Handler {
 	for _, mw := range mws {
 		h = mw(h)
 	}
 	return h
-}
-
-// authMiddleware rejects requests without a valid Bearer token.
-// /healthz is always allowed without auth.
-func authMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/healthz" {
-			next.ServeHTTP(w, r)
-			return
-		}
-		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(config.APIToken)) != 1 {
-			writeError(w, http.StatusUnauthorized, errors.New("invalid or missing bearer token"))
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
 }
 
 // loggingMiddleware logs one line per request: method path status duration remote_addr.

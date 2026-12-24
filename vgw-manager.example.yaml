@@ -1,11 +1,9 @@
-# vgw-manager configuration example
-# Copy this file to /etc/vgw-manager.yaml or pass via --config flag
+# vgw-manager configuration example.
+# Copy to /etc/vgw-manager.yaml (mode 0600, it holds secrets) or pass --config.
 
-# VersityGW Admin Credentials
+# VersityGW admin account and endpoint
 adminAccess: "changeme-access"
 adminSecret: "changeme-secret"
-
-# VersityGW Endpoint
 endpointURL: "http://localhost:7070"
 region: "us-east-1"
 
@@ -14,7 +12,28 @@ usersJSONPath: "/tank/s3/accounts/users.json"
 zfsPoolBase: "tank/s3/buckets"
 mountBase: "/tank/s3/buckets"
 
-# API Server
+# API (vgw-manager serve). Set a token, allowed networks, or both.
 apiListen: "127.0.0.1:8080"
-# apiAllowRemote: true  # permit a non-loopback apiListen on a trusted network (plain HTTP)
-apiToken: "changeme-token"
+# Bearer token, at least 32 characters; required on every route except /healthz when set.
+apiToken: "changeme-token-at-least-32-characters"
+# apiTokenFile: /etc/vgw-manager.token   # read the token from a file instead
+# Client networks (CIDR); required for a non-loopback apiListen.
+# apiAllowedNetworks: ["10.0.0.0/8"]
+
+# Limits (these are the defaults). Sizes are binary like ZFS: 2T = 2TB = 2TiB.
+limits:
+  quota:
+    required: true
+    min: 1TiB
+    max: 30TiB
+    default: 1TiB
+  naming:
+    # Bucket names must start with "<customer>-"; an empty list turns the rule off.
+    customers: []
+    pattern: ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$
+    # error refuses a bad name, warn creates the bucket and warns.
+    enforce: error
+  warnings:
+    usageWarnPercent: 80
+    usageCritPercent: 95
+    poolFreePercent: 15
