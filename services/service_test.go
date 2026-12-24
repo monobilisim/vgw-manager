@@ -35,25 +35,34 @@ func TestListDatasets(t *testing.T) {
 
 func TestCreateBucketArgs(t *testing.T) {
 	svc, z, gw := newTestService(t)
-	if err := svc.CreateBucket(models.BucketCreateRequest{Name: "acme-new", Quota: "2T", Owner: "acme"}); err != nil {
+	if _, err := svc.CreateBucket(models.BucketCreateRequest{Name: "acme-new", Quota: "2T", Owner: "acme"}); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"create", "-o", "mountpoint=/tank/s3/buckets/acme-new", "-o", "quota=2199023255552", "--", "tank/s3/buckets/acme-new"}
 	if got := z.ran("create"); len(got) != 1 || !slices.Equal(got[0], want) {
 		t.Fatalf("create args: %v", got)
 	}
-	if len(gw.reqs) != 1 || !strings.HasPrefix(gw.reqs[0], "PATCH /change-bucket-owner/?") {
+	if m := gw.mutations(); len(m) != 1 || !strings.HasPrefix(m[0], "PATCH /change-bucket-owner/?") {
 		t.Fatalf("gateway requests: %v", gw.reqs)
 	}
 }
 
 func TestCreateBucketRollsBackWhenOwnerFails(t *testing.T) {
 	svc, z, gw := newTestService(t)
-	gw.resp["PATCH /change-bucket-owner/"] = fakeResp{404, "<Error><Code>XAdminUserNotFound</Code></Error>"}
-	// The new dataset must look mounted and empty for the rollback destroy.
+	gw.resp["PATCH /change-bucket-owner/"] = fakeResp{500, "<Error><Code>InternalError</Code></Error>"}
+	// After create, the new dataset must look mounted and empty for the rollback destroy.
 	dir := t.TempDir()
-	z.out["list"] = "tank/s3/buckets/acme-new\t" + dir + "\t0\t0\t0\n"
-	err := svc.CreateBucket(models.BucketCreateRequest{Name: "acme-new", Quota: "1T", Owner: "ghost"})
+	z.out["create"] = ""
+	created := false
+	z.hook = func(args []string) {
+		if args[0] == "create" {
+			created = true
+		}
+		if created {
+			z.out["list"] = "tank/s3/buckets/acme-new\t" + dir + "\t0\t0\t0\n"
+		}
+	}
+	_, err := svc.CreateBucket(models.BucketCreateRequest{Name: "acme-new", Quota: "1T", Owner: "acme"})
 	if err == nil || !strings.Contains(err.Error(), "rolled back") {
 		t.Fatalf("err = %v", err)
 	}
@@ -92,7 +101,7 @@ func TestProvisionRollsBackUser(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "user creation rolled back") {
 		t.Fatalf("err = %v", err)
 	}
-	if len(gw.reqs) != 2 || !strings.HasPrefix(gw.reqs[0], "PATCH /create-user") || !strings.HasPrefix(gw.reqs[1], "PATCH /delete-user?access=acme2") {
-		t.Fatalf("gateway requests: %v", gw.reqs)
+	if m := gw.mutations(); len(m) != 2 || !strings.HasPrefix(m[0], "PATCH /create-user") || !strings.HasPrefix(m[1], "PATCH /delete-user?access=acme2") {
+		t.Fatalf("gateway requests: %v", m)
 	}
 }

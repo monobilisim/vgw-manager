@@ -204,8 +204,8 @@ func main() {
 	}
 
 	if *createBucket {
-		if *bucketName == "" || *bucketQuota == "" {
-			fmt.Fprintln(os.Stderr, "Error: --bucket and --quota are required for create-bucket")
+		if *bucketName == "" {
+			fmt.Fprintln(os.Stderr, "Error: --bucket is required for create-bucket")
 			os.Exit(1)
 		}
 
@@ -220,9 +220,13 @@ func main() {
 			Owner: owner,
 		}
 
-		if err := svc.CreateBucket(req); err != nil {
+		warnings, err := svc.CreateBucket(req)
+		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error creating bucket: %v\n", err)
 			os.Exit(1)
+		}
+		for _, w := range warnings {
+			fmt.Fprintln(os.Stderr, "Warning:", w)
 		}
 		if owner != "" {
 			fmt.Printf("Bucket '%s' created with owner '%s'.\n", *bucketName, owner)

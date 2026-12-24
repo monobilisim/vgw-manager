@@ -18,38 +18,36 @@ func (h *handler) handleListBuckets(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, buckets)
 }
 
-// createBucketRequest is the JSON body for POST /v1/buckets.
+// createBucketRequest is the JSON body for POST /v1/buckets. An empty quota
+// uses limits.quota.default.
 type createBucketRequest struct {
-	Name  string `json:"name"`
-	Quota string `json:"quota"`
-	Owner string `json:"owner"`
+	Name    string `json:"name"`
+	Quota   string `json:"quota"`
+	NoQuota bool   `json:"noQuota"`
+	Owner   string `json:"owner"`
 }
 
-// handleCreateBucket creates a ZFS bucket and optionally sets its owner.
+// handleCreateBucket creates a ZFS bucket within the limits and optionally sets its owner.
 func (h *handler) handleCreateBucket(w http.ResponseWriter, r *http.Request) {
 	var req createBucketRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if req.Name == "" || req.Quota == "" {
-		writeError(w, http.StatusBadRequest, errBucketNameQuotaRequired)
+	if req.Name == "" {
+		writeError(w, http.StatusBadRequest, errBucketNameRequired)
 		return
 	}
-
-	bucketReq := models.BucketCreateRequest{
-		Name:  req.Name,
-		Quota: req.Quota,
-		Owner: req.Owner,
-	}
-	if err := h.svc.CreateBucket(bucketReq); err != nil {
+	warnings, err := h.svc.CreateBucket(models.BucketCreateRequest{
+		Name: req.Name, Quota: req.Quota, Unlimited: req.NoQuota, Owner: req.Owner,
+	})
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-
-	writeJSON(w, http.StatusCreated, map[string]string{
-		"name":  req.Name,
-		"quota": req.Quota,
-		"owner": req.Owner,
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"name":     req.Name,
+		"owner":    req.Owner,
+		"warnings": warnings,
 	})
 }
 

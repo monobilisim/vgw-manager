@@ -16,10 +16,14 @@ type fakeZFS struct {
 	calls [][]string
 	out   map[string]string // subcommand -> output
 	fail  map[string]bool   // subcommand -> return an error
+	hook  func(args []string)
 }
 
 func (f *fakeZFS) Run(args ...string) ([]byte, error) {
 	f.calls = append(f.calls, args)
+	if f.hook != nil {
+		f.hook(args)
+	}
 	if f.fail[args[0]] {
 		return []byte("zfs failed"), fmt.Errorf("exit status 1")
 	}
@@ -83,12 +87,12 @@ const zfsList = "tank/s3/buckets\t/tank/s3/buckets\t0\t3298534883328\t7696581394
 // newTestService returns a Service wired to a fake zfs and a fake gateway.
 func newTestService(t *testing.T) (*Service, *fakeZFS, *fakeGW) {
 	t.Helper()
-	gw := &fakeGW{resp: map[string]fakeResp{}}
+	gw := &fakeGW{resp: map[string]fakeResp{"PATCH /list-buckets": {200, "<ListBucketsResult></ListBucketsResult>"}}}
 	srv := httptest.NewServer(gw)
 	t.Cleanup(srv.Close)
 	cfg := config.Default()
 	cfg.AdminAccess, cfg.AdminSecret, cfg.EndpointURL = "root", "secret", srv.URL
-	cfg.UsersJSONPath = writeUsers(t, `{"accessAccounts":{"acme":{"access":"acme","secret":"s","role":"user"}}}`)
+	cfg.UsersJSONPath = writeUsers(t, `{"accessAccounts":{"acme":{"access":"acme","secret":"s","role":"user"},"globex":{"access":"globex","secret":"s","role":"userplus"}}}`)
 	z := &fakeZFS{out: map[string]string{"list": zfsList, "get": "yes\n"}, fail: map[string]bool{}}
 	svc := New(cfg)
 	svc.ZFS = z

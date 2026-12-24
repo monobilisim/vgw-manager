@@ -33,11 +33,13 @@ type Bucket struct {
 }
 
 // BucketCreateRequest represents the data needed to create a new bucket.
-// Quota is a size such as "2T".
+// Quota is a size such as "2T"; empty means limits.quota.default.
+// Unlimited asks for no quota, which limits.quota.required refuses.
 type BucketCreateRequest struct {
-	Name  string
-	Quota string
-	Owner string
+	Name      string
+	Quota     string
+	Unlimited bool
+	Owner     string
 }
 
 // UserCreateRequest represents the data needed to create a new user

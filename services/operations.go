@@ -9,7 +9,6 @@ import (
 	"sort"
 
 	"github.com/monobilisim/vgw-manager/models"
-	"github.com/monobilisim/vgw-manager/size"
 )
 
 // ListBuckets merges the ZFS datasets with the gateway's bucket list, sorted by name.
@@ -180,32 +179,62 @@ func (s *Service) DeleteBucket(name string) (string, error) {
 	return "zfs", nil
 }
 
-// CreateBucket creates the ZFS dataset and assigns its owner; the
-// dataset is destroyed again when the owner cannot be set.
-func (s *Service) CreateBucket(req models.BucketCreateRequest) error {
-	if err := validateBucketName(req.Name); err != nil {
-		return err
+// prepareBucket checks a new bucket against the name and quota limits and the
+// existing buckets, and returns the quota in bytes.
+func (s *Service) prepareBucket(req models.BucketCreateRequest) (int64, []string, error) {
+	if err := checkS3Name(req.Name); err != nil {
+		return 0, nil, err
 	}
-	if req.Owner != "" && !validAccessKey(req.Owner) {
-		return fmt.Errorf("%w: invalid owner access key", ErrInvalidInput)
+	warnings, err := CheckName(s.Cfg.Limits.Naming, req.Name)
+	if err != nil {
+		return 0, nil, err
 	}
-	var quota int64
-	if req.Quota != "" {
-		q, err := size.Parse(req.Quota)
-		if err != nil {
-			return fmt.Errorf("%w: %v", ErrInvalidInput, err)
+	quota, err := ResolveQuota(s.Cfg.Limits.Quota, req.Quota, req.Unlimited)
+	if err != nil {
+		return 0, nil, err
+	}
+	if _, err := s.GetDataset(req.Name); err == nil {
+		return 0, nil, fmt.Errorf("%w: dataset %s already exists", ErrInvalidInput, s.datasetPath(req.Name))
+	} else if !errors.Is(err, ErrBucketNotFound) {
+		return 0, nil, err
+	}
+	if _, err := s.bucketOwner(req.Name); err == nil {
+		return 0, nil, fmt.Errorf("%w: bucket %s already exists in the gateway", ErrInvalidInput, req.Name)
+	} else if !errors.Is(err, ErrBucketNotFound) {
+		return 0, nil, err
+	}
+	return quota, warnings, nil
+}
+
+// CreateBucket checks the limits, creates the ZFS dataset and assigns its owner;
+// the dataset is destroyed again when the owner cannot be set. Warnings come
+// from naming limits in warn mode.
+func (s *Service) CreateBucket(req models.BucketCreateRequest) ([]string, error) {
+	if req.Owner != "" {
+		if !validAccessKey(req.Owner) {
+			return nil, fmt.Errorf("%w: invalid owner access key", ErrInvalidInput)
 		}
-		quota = q
+		if _, err := s.Users.GetUser(req.Owner); err != nil {
+			return nil, fmt.Errorf("%w: owner %s does not exist", ErrInvalidInput, req.Owner)
+		}
 	}
-	if err := s.createDataset(req.Name, quota); err != nil {
+	quota, warnings, err := s.prepareBucket(req)
+	if err != nil {
+		return nil, err
+	}
+	return warnings, s.createBucket(req.Name, quota, req.Owner)
+}
+
+func (s *Service) createBucket(name string, quota int64, owner string) error {
+	if err := s.createDataset(name, quota); err != nil {
 		return err
 	}
-	if req.Owner == "" {
+	if owner == "" {
 		return nil
 	}
-	if err := s.VGW.ChangeBucketOwner(req.Name, req.Owner); err != nil {
-		if rbErr := s.destroyDataset(req.Name); rbErr != nil {
-			return fmt.Errorf("failed to set bucket owner: %w (rollback failed, dataset %s left in place: %v)", err, req.Name, rbErr)
+	if err := s.VGW.ChangeBucketOwner(name, owner); err != nil {
+		if rbErr := s.destroyDataset(name); rbErr != nil {
+			return fmt.Errorf("failed to set bucket owner: %w (rollback failed, dataset %s left in place: %v)", err, name, rbErr)
 		}
 		return fmt.Errorf("failed to set bucket owner, bucket creation rolled back: %w", err)
 	}

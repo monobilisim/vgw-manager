@@ -9,10 +9,9 @@ import (
 
 // Validation errors.
 var (
-	errBucketNameRequired      = errors.New("bucket name is required")
-	errBucketNameQuotaRequired = errors.New("bucket name and quota are required")
-	errAccessSecretRequired    = errors.New("access and secret are required")
-	errInvalidRole             = errors.New("role must be admin, user, or userplus")
+	errBucketNameRequired   = errors.New("bucket name is required")
+	errAccessSecretRequired = errors.New("access and secret are required")
+	errInvalidRole          = errors.New("role must be admin, user, or userplus")
 )
 
 // maskSecret replaces the secret field with "***" unless showSecrets is true.
