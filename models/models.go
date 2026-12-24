@@ -15,23 +15,29 @@ type UsersJSON struct {
 	AccessAccounts map[string]User `json:"accessAccounts"`
 }
 
-// Bucket represents a ZFS bucket with quota and owner information
+// Bucket is a bucket as seen by ZFS and VersityGW. Quota, Used and Available
+// are for display; the *Bytes fields hold exact values (0 quota = none).
+// Dataset is false for buckets that exist only in VersityGW.
 type Bucket struct {
 	Name       string `json:"name"`
 	Mountpoint string `json:"mountpoint"`
 	Quota      string `json:"quota"`
 	Used       string `json:"used"`
 	Available  string `json:"available"`
+	QuotaBytes int64  `json:"quotaBytes"`
+	UsedBytes  int64  `json:"usedBytes"`
+	AvailBytes int64  `json:"availableBytes"`
 	Owner      string `json:"owner"`
 	Public     bool   `json:"public"`
+	Dataset    bool   `json:"dataset"`
 }
 
-// BucketCreateRequest represents the data needed to create a new bucket
+// BucketCreateRequest represents the data needed to create a new bucket.
+// Quota is a size such as "2T".
 type BucketCreateRequest struct {
-	Name       string
-	Quota      string
-	Owner      string
-	Mountpoint string
+	Name  string
+	Quota string
+	Owner string
 }
 
 // UserCreateRequest represents the data needed to create a new user

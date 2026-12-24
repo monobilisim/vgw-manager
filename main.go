@@ -119,10 +119,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Error loading config: %v\n", err)
 		os.Exit(1)
 	}
-	services.Configure(cfg)
-
-	// Initialize Services
-	vgwService := services.NewVersityGWService()
+	svc := services.New(cfg)
 
 	if *serve {
 		token, err := cfg.Token()
@@ -145,7 +142,7 @@ func main() {
 			os.Exit(1)
 		}
 
-		srv := api.NewServer(version, token)
+		srv := api.NewServer(svc, token)
 		srv.Addr = addr
 
 		go func() {
@@ -185,7 +182,7 @@ func main() {
 			GroupID:   *groupID,
 			ProjectID: *projectID,
 		}
-		if err := vgwService.CreateUser(req); err != nil {
+		if err := svc.CreateUser(req); err != nil {
 			fmt.Fprintf(os.Stderr, "Error creating user: %v\n", err)
 			os.Exit(1)
 		}
@@ -198,7 +195,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "Error: --access is required for delete-user")
 			os.Exit(1)
 		}
-		if err := vgwService.DeleteUser(*accessKey); err != nil {
+		if err := svc.DeleteUser(*accessKey); err != nil {
 			fmt.Fprintf(os.Stderr, "Error deleting user: %v\n", err)
 			os.Exit(1)
 		}
@@ -223,7 +220,7 @@ func main() {
 			Owner: owner,
 		}
 
-		if err := services.CreateBucketWithOwner(req); err != nil {
+		if err := svc.CreateBucket(req); err != nil {
 			fmt.Fprintf(os.Stderr, "Error creating bucket: %v\n", err)
 			os.Exit(1)
 		}
@@ -241,7 +238,7 @@ func main() {
 			os.Exit(1)
 		}
 
-		via, err := services.RemoveBucket(*bucketName)
+		via, err := svc.DeleteBucket(*bucketName)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error deleting bucket: %v\n", err)
 			os.Exit(1)
@@ -255,7 +252,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "Error: --bucket and --owner are required for change-owner")
 			os.Exit(1)
 		}
-		if err := vgwService.ChangeBucketOwner(*bucketName, *bucketOwner); err != nil {
+		if err := svc.ChangeOwner(*bucketName, *bucketOwner); err != nil {
 			fmt.Fprintf(os.Stderr, "Error changing owner: %v\n", err)
 			os.Exit(1)
 		}
@@ -269,7 +266,7 @@ func main() {
 			os.Exit(1)
 		}
 
-		if err := services.MakeBucketPublic(*bucketName, *bucketOwner); err != nil {
+		if err := svc.MakePublic(*bucketName, *bucketOwner); err != nil {
 			fmt.Fprintf(os.Stderr, "Error making bucket public: %v\n", err)
 			os.Exit(1)
 		}
@@ -282,7 +279,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "Error: --bucket is required for make-private")
 			os.Exit(1)
 		}
-		if err := vgwService.DeleteBucketPolicy(*bucketName); err != nil {
+		if err := svc.MakePrivate(*bucketName); err != nil {
 			fmt.Fprintf(os.Stderr, "Error removing policy: %v\n", err)
 			os.Exit(1)
 		}
@@ -303,7 +300,7 @@ func main() {
 			Owner:     *bucketOwner,
 		}
 
-		summary, err := services.Provision(req)
+		summary, err := svc.Provision(req)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error provisioning user/bucket: %v\n", err)
 			os.Exit(1)
@@ -325,8 +322,7 @@ func main() {
 
 	// Handle CLI flags
 	if *listUsers {
-		userService := services.NewUserService()
-		users, err := userService.ListUsers()
+		users, err := svc.Users.ListUsers()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error listing users: %v\n", err)
 			os.Exit(1)
@@ -346,7 +342,7 @@ func main() {
 	}
 
 	if *listBuckets {
-		buckets, err := services.ListMergedBuckets()
+		buckets, err := svc.ListBuckets()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error listing buckets: %v\n", err)
 			os.Exit(1)
@@ -371,7 +367,7 @@ func main() {
 	}
 
 	// Run TUI if no flags specified
-	p := tea.NewProgram(ui.NewModel(), tea.WithAltScreen())
+	p := tea.NewProgram(ui.NewModel(svc), tea.WithAltScreen())
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "Error running application: %v\n", err)
 		os.Exit(1)

@@ -7,19 +7,6 @@ import (
 	"testing"
 )
 
-func TestValidateQuota(t *testing.T) {
-	for _, q := range []string{"2T", "500G", "1.5T", "100GB", "10GiB", "1024", "2t"} {
-		if err := validateQuota(q); err != nil {
-			t.Errorf("validateQuota(%q) = %v, want nil", q, err)
-		}
-	}
-	for _, q := range []string{"", "none", "-1", "1T,refquota=1", "1T -o x", "T", "1.T", "1X"} {
-		if err := validateQuota(q); !errors.Is(err, ErrInvalidInput) {
-			t.Errorf("validateQuota(%q) = %v, want ErrInvalidInput", q, err)
-		}
-	}
-}
-
 func TestCheckBucketDirEmpty(t *testing.T) {
 	dir := t.TempDir()
 	if err := checkBucketDirEmpty(dir); err != nil {

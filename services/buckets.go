@@ -4,12 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
-	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/monobilisim/vgw-manager/models"
+	"github.com/monobilisim/vgw-manager/size"
 )
 
 // ErrInvalidInput marks validation failures so the API layer can answer 400
@@ -25,73 +25,62 @@ var ErrBucketNotFound = errors.New("bucket not found")
 // metaTmpDir is VersityGW's posix scratch dir; upstream ignores it when deciding emptiness.
 const metaTmpDir = ".sgwtmp"
 
-var quotaPattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?([KMGTPE](I?B)?)?$`)
+// datasetPath is the ZFS dataset of a bucket.
+func (s *Service) datasetPath(name string) string {
+	return s.Cfg.ZFSPoolBase + "/" + name
+}
 
-func validateQuota(quota string) error {
-	if !quotaPattern.MatchString(strings.ToUpper(quota)) {
-		return fmt.Errorf("%w: quota must be a size such as 500G or 2T", ErrInvalidInput)
+// zfsBytes reads a "zfs -p" number; "-" and "none" are 0.
+func zfsBytes(v string) int64 {
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil {
+		return 0
 	}
-	return nil
+	return n
 }
 
-// BucketService handles bucket-related operations
-type BucketService struct{}
-
-// NewBucketService creates a new BucketService instance
-func NewBucketService() *BucketService {
-	return &BucketService{}
+func quotaText(b int64) string {
+	if b == 0 {
+		return "none"
+	}
+	return size.Format(b)
 }
 
-// ListBuckets returns all ZFS buckets with their properties
-func (s *BucketService) ListBuckets() ([]models.Bucket, error) {
-	cmd := exec.Command("zfs", "list", "-H", "-o", "name,mountpoint,quota,used,avail", "-t", "filesystem", "-r", cfg.ZFSPoolBase)
-	output, err := cmd.CombinedOutput()
+// ListDatasets returns the bucket datasets directly under zfsPoolBase, sorted by name.
+func (s *Service) ListDatasets() ([]models.Bucket, error) {
+	output, err := s.ZFS.Run("list", "-Hp", "-o", "name,mountpoint,quota,used,avail", "-t", "filesystem", "-d", "1", s.Cfg.ZFSPoolBase)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list ZFS filesystems: %w (output: %s)", err, string(output))
 	}
 
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
 	buckets := make([]models.Bucket, 0)
-
-	for _, line := range lines {
-		if line == "" {
-			continue
-		}
-
-		fields := strings.Fields(line)
+	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
+		fields := strings.Split(line, "\t")
 		if len(fields) < 5 {
 			continue
 		}
-
-		// Skip the base pool itself
-		if fields[0] == cfg.ZFSPoolBase {
+		name, ok := strings.CutPrefix(fields[0], s.Cfg.ZFSPoolBase+"/")
+		if !ok || name == "" {
 			continue
 		}
-
-		// Check prefix
-		if !strings.HasPrefix(fields[0], cfg.ZFSPoolBase+"/") {
-			continue
-		}
-
-		// Extract bucket name from ZFS path
-		name := strings.TrimPrefix(fields[0], cfg.ZFSPoolBase+"/")
-
-		bucket := models.Bucket{
+		quota, used, avail := zfsBytes(fields[2]), zfsBytes(fields[3]), zfsBytes(fields[4])
+		buckets = append(buckets, models.Bucket{
 			Name:       name,
 			Mountpoint: fields[1],
-			Quota:      fields[2],
-			Used:       fields[3],
-			Available:  fields[4],
+			Quota:      quotaText(quota),
+			Used:       size.Format(used),
+			Available:  size.Format(avail),
+			QuotaBytes: quota,
+			UsedBytes:  used,
+			AvailBytes: avail,
 			Owner:      "-", // Don't use filesystem owner (usually root), rely on API
-		}
-
-		buckets = append(buckets, bucket)
+			Dataset:    true,
+		})
 	}
 
 	sort.Slice(buckets, func(i, j int) bool {
 		return buckets[i].Name < buckets[j].Name
 	})
-
 	return buckets, nil
 }
 
@@ -134,52 +123,29 @@ func validAccessKey(s string) bool {
 	return true
 }
 
-// CreateBucket creates a new ZFS bucket with specified quota.
+// createDataset creates the bucket's ZFS dataset with a quota in bytes (0 = none).
 // Ownership is handled separately via the change-bucket-owner API.
-func (s *BucketService) CreateBucket(req models.BucketCreateRequest) error {
-	if err := validateBucketName(req.Name); err != nil {
-		return err
+func (s *Service) createDataset(name string, quota int64) error {
+	args := []string{"create", "-o", "mountpoint=" + s.Cfg.MountBase + "/" + name}
+	if quota > 0 {
+		args = append(args, "-o", fmt.Sprintf("quota=%d", quota))
 	}
-	if req.Mountpoint == "" {
-		req.Mountpoint = fmt.Sprintf("%s/%s", cfg.MountBase, req.Name)
-	}
-
-	zfsPath := fmt.Sprintf("%s/%s", cfg.ZFSPoolBase, req.Name)
-
-	args := []string{"create"}
-	args = append(args, "-o", fmt.Sprintf("mountpoint=%s", req.Mountpoint))
-
-	if req.Quota != "" {
-		if err := validateQuota(req.Quota); err != nil {
-			return err
-		}
-		args = append(args, "-o", fmt.Sprintf("quota=%s", req.Quota))
-	}
-
-	args = append(args, "--", zfsPath)
-
-	cmd := exec.Command("zfs", args...)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
+	args = append(args, "--", s.datasetPath(name))
+	if output, err := s.ZFS.Run(args...); err != nil {
 		return fmt.Errorf("failed to create ZFS bucket: %w (output: %s)", err, string(output))
 	}
-
 	return nil
 }
 
-// DeleteBucket destroys an empty, mounted ZFS bucket. Without -r, zfs refuses
+// destroyDataset destroys an empty, mounted ZFS bucket. Without -r, zfs refuses
 // datasets that still have snapshots or children.
-func (s *BucketService) DeleteBucket(name string) error {
-	if err := validateBucketName(name); err != nil {
-		return err
-	}
-	zfsPath := fmt.Sprintf("%s/%s", cfg.ZFSPoolBase, name)
-
-	bucket, err := s.GetBucket(name)
+func (s *Service) destroyDataset(name string) error {
+	zfsPath := s.datasetPath(name)
+	bucket, err := s.GetDataset(name)
 	if err != nil {
 		return err
 	}
-	out, err := exec.Command("zfs", "get", "-H", "-o", "value", "mounted", "--", zfsPath).CombinedOutput()
+	out, err := s.ZFS.Run("get", "-H", "-o", "value", "mounted", "--", zfsPath)
 	if err != nil {
 		return fmt.Errorf("failed to read ZFS mount state: %w (output: %s)", err, string(out))
 	}
@@ -190,12 +156,9 @@ func (s *BucketService) DeleteBucket(name string) error {
 	if err := checkBucketDirEmpty(bucket.Mountpoint); err != nil {
 		return err
 	}
-
-	output, err := exec.Command("zfs", "destroy", "--", zfsPath).CombinedOutput()
-	if err != nil {
+	if output, err := s.ZFS.Run("destroy", "--", zfsPath); err != nil {
 		return fmt.Errorf("failed to delete ZFS bucket: %w (output: %s)", err, string(output))
 	}
-
 	return nil
 }
 
@@ -212,18 +175,16 @@ func checkBucketDirEmpty(dir string) error {
 	return nil
 }
 
-// GetBucket returns information about a specific bucket
-func (s *BucketService) GetBucket(name string) (*models.Bucket, error) {
-	buckets, err := s.ListBuckets()
+// GetDataset returns the dataset of a bucket or ErrBucketNotFound.
+func (s *Service) GetDataset(name string) (*models.Bucket, error) {
+	buckets, err := s.ListDatasets()
 	if err != nil {
 		return nil, err
 	}
-
 	for _, bucket := range buckets {
 		if bucket.Name == name {
 			return &bucket, nil
 		}
 	}
-
 	return nil, fmt.Errorf("%w: %s", ErrBucketNotFound, name)
 }

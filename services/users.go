@@ -9,17 +9,14 @@ import (
 	"github.com/monobilisim/vgw-manager/models"
 )
 
-// UserService handles user-related operations
-type UserService struct{}
-
-// NewUserService creates a new UserService instance
-func NewUserService() *UserService {
-	return &UserService{}
+// UserService reads accounts from the gateway's users.json.
+type UserService struct {
+	Path string
 }
 
 // ListUsers reads and returns all users from users.json
 func (s *UserService) ListUsers() ([]models.User, error) {
-	data, err := os.ReadFile(cfg.UsersJSONPath)
+	data, err := os.ReadFile(s.Path)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read users.json: %w", err)
 	}
@@ -43,7 +40,7 @@ func (s *UserService) ListUsers() ([]models.User, error) {
 
 // GetUser returns a specific user by access key
 func (s *UserService) GetUser(access string) (*models.User, error) {
-	data, err := os.ReadFile(cfg.UsersJSONPath)
+	data, err := os.ReadFile(s.Path)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read users.json: %w", err)
 	}

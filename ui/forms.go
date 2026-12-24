@@ -408,7 +408,7 @@ func (m Model) handleCreateBucket() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	if err := services.CreateBucketWithOwner(req); err != nil {
+	if err := m.svc.CreateBucket(req); err != nil {
 		m.errorMessage = fmt.Sprintf("Failed to create bucket: %v", err)
 		return m, nil
 	}
@@ -434,7 +434,7 @@ func (m Model) handleChangeOwner() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	if err := m.versitygwService.ChangeBucketOwner(bucket, owner); err != nil {
+	if err := m.svc.ChangeOwner(bucket, owner); err != nil {
 		m.errorMessage = fmt.Sprintf("Failed to change owner: %v", err)
 		return m, nil
 	}
@@ -489,7 +489,7 @@ func (m Model) handleProvision() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	summary, err := services.Provision(services.ProvisionRequest{
+	summary, err := m.svc.Provision(services.ProvisionRequest{
 		Access:    access,
 		Secret:    secret,
 		Role:      role,
@@ -729,7 +729,7 @@ func (m Model) handleMakePublic() (tea.Model, tea.Cmd) {
 		m.errorMessage = "Bucket name is required"
 		return m, nil
 	}
-	if err := services.MakeBucketPublic(bucketName, owner); err != nil {
+	if err := m.svc.MakePublic(bucketName, owner); err != nil {
 		m.errorMessage = fmt.Sprintf("Failed to make public: %v", err)
 		return m, nil
 	}

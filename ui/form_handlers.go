@@ -163,14 +163,14 @@ func (m Model) handleCreateUser() (tea.Model, tea.Cmd) {
 			Secret: req.Secret,
 			Role:   req.Role,
 		}
-		if err := m.versitygwService.UpdateUser(updateReq); err != nil {
+		if err := m.svc.UpdateUser(updateReq); err != nil {
 			m.errorMessage = fmt.Sprintf("Failed to update user: %v", err)
 			return m, nil
 		}
 		m.successMessage = fmt.Sprintf("User '%s' updated successfully!", req.Access)
 	} else {
 		// Create user
-		if err := m.versitygwService.CreateUser(req); err != nil {
+		if err := m.svc.CreateUser(req); err != nil {
 			m.errorMessage = fmt.Sprintf("Failed to create user: %v", err)
 			return m, nil
 		}
@@ -181,7 +181,7 @@ func (m Model) handleCreateUser() (tea.Model, tea.Cmd) {
 	m.cursor = 0
 
 	// Reload users
-	users, err := m.userService.ListUsers()
+	users, err := m.svc.Users.ListUsers()
 	if err == nil {
 		m.users = users
 	}

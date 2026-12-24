@@ -35,10 +35,7 @@ type Model struct {
 	width       int
 	height      int
 
-	// Services
-	userService      *services.UserService
-	bucketService    *services.BucketService
-	versitygwService *services.VersityGWService
+	svc *services.Service
 
 	// Data
 	users               []models.User
@@ -71,16 +68,14 @@ type Model struct {
 }
 
 // NewModel creates a new application model
-func NewModel() Model {
+func NewModel(svc *services.Service) Model {
 	return Model{
-		currentView:      MainMenuView,
-		userService:      services.NewUserService(),
-		bucketService:    services.NewBucketService(),
-		versitygwService: services.NewVersityGWService(),
-		cursor:           0,
-		page:             0,
-		pageSize:         20,
-		returnView:       MainMenuView,
+		currentView: MainMenuView,
+		svc:         svc,
+		cursor:      0,
+		page:        0,
+		pageSize:    20,
+		returnView:  MainMenuView,
 	}
 }
 
@@ -303,11 +298,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) executeConfirmedAction() (tea.Model, tea.Cmd) {
 	switch m.pendingAction {
 	case "delete_user":
-		if err := m.versitygwService.DeleteUser(m.pendingTarget); err != nil {
+		if err := m.svc.DeleteUser(m.pendingTarget); err != nil {
 			m.errorMessage = fmt.Sprintf("Failed to delete user: %v", err)
 		} else {
 			m.successMessage = fmt.Sprintf("User '%s' deleted", m.pendingTarget)
-			users, err := m.userService.ListUsers()
+			users, err := m.svc.Users.ListUsers()
 			if err == nil {
 				m.users = users
 				if len(m.users) == 0 {
@@ -341,7 +336,7 @@ func (m Model) executeConfirmedAction() (tea.Model, tea.Cmd) {
 		}
 
 	case "delete_bucket":
-		via, err := services.RemoveBucket(m.pendingTarget)
+		via, err := m.svc.DeleteBucket(m.pendingTarget)
 		if err != nil {
 			m.errorMessage = fmt.Sprintf("Failed to delete bucket '%s': %v", m.pendingTarget, err)
 			break
@@ -378,7 +373,7 @@ func (m Model) executeConfirmedAction() (tea.Model, tea.Cmd) {
 		}
 
 		// Check if policy already exists
-		_, err := m.versitygwService.GetBucketPolicy(bucket.Name)
+		_, err := m.svc.VGW.GetBucketPolicy(bucket.Name)
 		if err == nil {
 			m.errorMessage = fmt.Sprintf("Bucket '%s' is already PUBLIC (or has policy). Use 'P' to make private.", bucket.Name)
 		} else if !services.IsNotFound(err) {
@@ -389,7 +384,7 @@ func (m Model) executeConfirmedAction() (tea.Model, tea.Cmd) {
 			if owner == "-" || owner == "unknown" || owner == "root" {
 				owner = ""
 			}
-			if err := services.MakeBucketPublic(bucket.Name, owner); err != nil {
+			if err := m.svc.MakePublic(bucket.Name, owner); err != nil {
 				m.initMakePublicForm()
 				m.bucketFormInputs[0].SetValue(bucket.Name)
 				m.bucketFormInputs[1].SetValue(owner)
@@ -411,7 +406,7 @@ func (m Model) executeConfirmedAction() (tea.Model, tea.Cmd) {
 		}
 
 	case "make_private":
-		_, err := m.versitygwService.GetBucketPolicy(m.pendingTarget)
+		_, err := m.svc.VGW.GetBucketPolicy(m.pendingTarget)
 		if err != nil {
 			if services.IsNotFound(err) {
 				m.successMessage = fmt.Sprintf("Bucket '%s' is already PRIVATE (no policy).", m.pendingTarget)
@@ -419,7 +414,7 @@ func (m Model) executeConfirmedAction() (tea.Model, tea.Cmd) {
 				m.errorMessage = fmt.Sprintf("Failed to check policy: %v", err)
 			}
 		} else {
-			if err := m.versitygwService.DeleteBucketPolicy(m.pendingTarget); err != nil {
+			if err := m.svc.MakePrivate(m.pendingTarget); err != nil {
 				m.errorMessage = fmt.Sprintf("Failed to make private: %v", err)
 			} else {
 				m.successMessage = fmt.Sprintf("Bucket '%s' is now PRIVATE (policy removed).", m.pendingTarget)
@@ -439,7 +434,7 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 	case MainMenuView:
 		switch m.cursor {
 		case 0: // List Users
-			users, err := m.userService.ListUsers()
+			users, err := m.svc.Users.ListUsers()
 			if err != nil {
 				m.errorMessage = fmt.Sprintf("Error loading users: %v", err)
 			} else {
@@ -450,7 +445,7 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 			}
 
 		case 1: // List Buckets
-			buckets, err := services.ListMergedBuckets()
+			buckets, err := m.svc.ListBuckets()
 			if err != nil {
 				m.errorMessage = fmt.Sprintf("Error loading buckets: %v", err)
 			}

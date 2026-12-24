@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/monobilisim/vgw-manager/models"
+	"github.com/monobilisim/vgw-manager/size"
 )
 
 // ProvisionRequest holds the parameters for provisioning a user and bucket.
@@ -41,7 +42,7 @@ type ProvisionSummary struct {
 }
 
 // Provision creates a user, creates a bucket, and sets the bucket owner.
-func Provision(req ProvisionRequest) (ProvisionSummary, error) {
+func (s *Service) Provision(req ProvisionRequest) (ProvisionSummary, error) {
 	summary := ProvisionSummary{}
 
 	if req.Access == "" {
@@ -62,8 +63,8 @@ func Provision(req ProvisionRequest) (ProvisionSummary, error) {
 	if req.Quota == "" {
 		return summary, fmt.Errorf("%w: quota is required (use --quota, e.g. 2T)", ErrInvalidInput)
 	}
-	if err := validateQuota(req.Quota); err != nil {
-		return summary, err
+	if _, err := size.Parse(req.Quota); err != nil {
+		return summary, fmt.Errorf("%w: %v", ErrInvalidInput, err)
 	}
 	if req.Owner == "" {
 		req.Owner = req.Access
@@ -78,7 +79,7 @@ func Provision(req ProvisionRequest) (ProvisionSummary, error) {
 		secretGenerated = true
 	}
 
-	vgwService := NewVersityGWService()
+	vgwService := s.VGW
 
 	userReq := models.UserCreateRequest{
 		Access:    req.Access,
@@ -99,7 +100,7 @@ func Provision(req ProvisionRequest) (ProvisionSummary, error) {
 		Owner: req.Owner,
 	}
 
-	if err := CreateBucketWithOwner(bucketReq); err != nil {
+	if err := s.CreateBucket(bucketReq); err != nil {
 		if rbErr := vgwService.DeleteUser(req.Access); rbErr != nil {
 			return summary, fmt.Errorf("failed to create bucket: %w (rollback failed, user %s left in place: %v)", err, req.Access, rbErr)
 		}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
+	"github.com/monobilisim/vgw-manager/config"
 	"github.com/monobilisim/vgw-manager/models"
 )
 
@@ -38,25 +39,33 @@ func IsNotFound(err error) bool {
 	return hasStatus(err, http.StatusNotFound)
 }
 
-// VersityGWService handles VersityGW admin API operations
+// VersityGWService talks to the VersityGW admin and S3 APIs as the admin account.
 type VersityGWService struct {
-	client *http.Client
+	endpoint string
+	access   string
+	secret   string
+	region   string
+	client   *http.Client
 }
 
-// NewVersityGWService creates a new VersityGWService instance
-func NewVersityGWService() *VersityGWService {
+// NewVersityGWService creates a client for the configured gateway.
+func NewVersityGWService(c *config.Config) *VersityGWService {
 	return &VersityGWService{
-		client: &http.Client{Timeout: 30 * time.Second},
+		endpoint: c.EndpointURL,
+		access:   c.AdminAccess,
+		secret:   c.AdminSecret,
+		region:   c.Region,
+		client:   &http.Client{Timeout: 30 * time.Second},
 	}
 }
 
 // buildURL joins the endpoint with an admin path and URL-encodes query
 // parameters, so values containing "&", "=", "#", or spaces cannot alter
 // the signed request.
-func buildURL(path string, params map[string]string) string {
-	u, err := url.Parse(cfg.EndpointURL)
+func (s *VersityGWService) buildURL(path string, params map[string]string) string {
+	u, err := url.Parse(s.endpoint)
 	if err != nil {
-		return cfg.EndpointURL + path
+		return s.endpoint + path
 	}
 	u.Path = strings.TrimSuffix(u.Path, "/") + path
 	q := url.Values{}
@@ -93,7 +102,7 @@ func (s *VersityGWService) CreateUser(req models.UserCreateRequest) error {
 		return fmt.Errorf("failed to marshal user data: %w", err)
 	}
 
-	url := buildURL("/create-user", nil)
+	url := s.buildURL("/create-user", nil)
 	httpReq, err := http.NewRequest(http.MethodPatch, url, bytes.NewBuffer(accxml))
 	if err != nil {
 		return fmt.Errorf("failed to create request: %w", err)
@@ -126,7 +135,7 @@ func (s *VersityGWService) UpdateUser(req models.UserUpdateRequest) error {
 		return fmt.Errorf("failed to marshal user data: %w", err)
 	}
 
-	url := buildURL("/update-user", map[string]string{"access": req.Access})
+	url := s.buildURL("/update-user", map[string]string{"access": req.Access})
 	httpReq, err := http.NewRequest(http.MethodPatch, url, bytes.NewBuffer(propsXML))
 	if err != nil {
 		return fmt.Errorf("failed to create request: %w", err)
@@ -141,7 +150,7 @@ func (s *VersityGWService) UpdateUser(req models.UserUpdateRequest) error {
 
 // DeleteUser deletes a user via VersityGW admin API
 func (s *VersityGWService) DeleteUser(access string) error {
-	url := buildURL("/delete-user", map[string]string{"access": access})
+	url := s.buildURL("/delete-user", map[string]string{"access": access})
 	httpReq, err := http.NewRequest(http.MethodPatch, url, nil)
 	if err != nil {
 		return fmt.Errorf("failed to create request: %w", err)
@@ -164,9 +173,9 @@ func (s *VersityGWService) signAndSend(httpReq *http.Request, payload []byte) ([
 	httpReq.Header.Set("X-Amz-Content-Sha256", hexPayload)
 
 	err := signer.SignHTTP(httpReq.Context(), aws.Credentials{
-		AccessKeyID:     cfg.AdminAccess,
-		SecretAccessKey: cfg.AdminSecret,
-	}, httpReq, hexPayload, "s3", cfg.Region, time.Now())
+		AccessKeyID:     s.access,
+		SecretAccessKey: s.secret,
+	}, httpReq, hexPayload, "s3", s.region, time.Now())
 	if err != nil {
 		return nil, fmt.Errorf("failed to sign request: %w", err)
 	}
@@ -197,7 +206,7 @@ func (s *VersityGWService) ChangeBucketOwner(bucket, owner string) error {
 	if !validAccessKey(owner) {
 		return fmt.Errorf("%w: invalid owner access key", ErrInvalidInput)
 	}
-	url := buildURL("/change-bucket-owner/", map[string]string{"bucket": bucket, "owner": owner})
+	url := s.buildURL("/change-bucket-owner/", map[string]string{"bucket": bucket, "owner": owner})
 	httpReq, err := http.NewRequest(http.MethodPatch, url, nil)
 	if err != nil {
 		return fmt.Errorf("failed to create request: %w", err)
@@ -214,7 +223,7 @@ func (s *VersityGWService) SetBucketPolicy(bucket string, policy string) error {
 	}
 	// S3 PutBucketPolicy: PUT /<bucket>?policy
 	// Body: policy JSON
-	url := fmt.Sprintf("%s/%s?policy", cfg.EndpointURL, bucket)
+	url := fmt.Sprintf("%s/%s?policy", s.endpoint, bucket)
 	httpReq, err := http.NewRequest(http.MethodPut, url, bytes.NewBufferString(policy))
 	if err != nil {
 		return fmt.Errorf("failed to create request: %w", err)
@@ -278,7 +287,7 @@ func (s *VersityGWService) DeleteBucketPolicy(bucket string) error {
 	if err := validateBucketName(bucket); err != nil {
 		return err
 	}
-	url := fmt.Sprintf("%s/%s?policy", cfg.EndpointURL, bucket)
+	url := fmt.Sprintf("%s/%s?policy", s.endpoint, bucket)
 	httpReq, err := http.NewRequest(http.MethodDelete, url, nil)
 	if err != nil {
 		return fmt.Errorf("failed to create request: %w", err)
@@ -296,7 +305,7 @@ func (s *VersityGWService) DeleteBucket(bucket string) error {
 	if err := validateBucketName(bucket); err != nil {
 		return err
 	}
-	url := fmt.Sprintf("%s/%s", cfg.EndpointURL, bucket)
+	url := fmt.Sprintf("%s/%s", s.endpoint, bucket)
 	httpReq, err := http.NewRequest(http.MethodDelete, url, nil)
 	if err != nil {
 		return fmt.Errorf("failed to create request: %w", err)
@@ -314,7 +323,7 @@ func (s *VersityGWService) GetBucketPolicy(bucket string) (string, error) {
 	if err := validateBucketName(bucket); err != nil {
 		return "", err
 	}
-	url := fmt.Sprintf("%s/%s?policy", cfg.EndpointURL, bucket)
+	url := fmt.Sprintf("%s/%s?policy", s.endpoint, bucket)
 	httpReq, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		return "", fmt.Errorf("failed to create request: %w", err)
@@ -337,7 +346,7 @@ type BucketInfo struct {
 
 // ListBuckets lists all buckets via VersityGW admin API
 func (s *VersityGWService) ListBuckets() ([]BucketInfo, error) {
-	url := fmt.Sprintf("%s/", cfg.EndpointURL)
+	url := fmt.Sprintf("%s/", s.endpoint)
 	httpReq, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
@@ -368,7 +377,7 @@ func (s *VersityGWService) GetBucketOwner(bucket string) (string, error) {
 	if err := validateBucketName(bucket); err != nil {
 		return "", err
 	}
-	url := fmt.Sprintf("%s/%s?acl", cfg.EndpointURL, bucket)
+	url := fmt.Sprintf("%s/%s?acl", s.endpoint, bucket)
 	httpReq, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		return "", fmt.Errorf("failed to create request: %w", err)

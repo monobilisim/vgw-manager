@@ -9,8 +9,8 @@ import (
 )
 
 // handleListBuckets returns the merged ZFS+API bucket list as JSON.
-func handleListBuckets(w http.ResponseWriter, _ *http.Request) {
-	buckets, err := services.ListMergedBuckets()
+func (h *handler) handleListBuckets(w http.ResponseWriter, _ *http.Request) {
+	buckets, err := h.svc.ListBuckets()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -26,7 +26,7 @@ type createBucketRequest struct {
 }
 
 // handleCreateBucket creates a ZFS bucket and optionally sets its owner.
-func handleCreateBucket(w http.ResponseWriter, r *http.Request) {
+func (h *handler) handleCreateBucket(w http.ResponseWriter, r *http.Request) {
 	var req createBucketRequest
 	if !decodeJSON(w, r, &req) {
 		return
@@ -41,7 +41,7 @@ func handleCreateBucket(w http.ResponseWriter, r *http.Request) {
 		Quota: req.Quota,
 		Owner: req.Owner,
 	}
-	if err := services.CreateBucketWithOwner(bucketReq); err != nil {
+	if err := h.svc.CreateBucket(bucketReq); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -54,14 +54,14 @@ func handleCreateBucket(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleDeleteBucket deletes an empty bucket; non-empty buckets get 409.
-func handleDeleteBucket(w http.ResponseWriter, r *http.Request) {
+func (h *handler) handleDeleteBucket(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if name == "" {
 		writeError(w, http.StatusBadRequest, errBucketNameRequired)
 		return
 	}
 
-	via, err := services.RemoveBucket(name)
+	via, err := h.svc.DeleteBucket(name)
 	if errors.Is(err, services.ErrBucketNotEmpty) {
 		writeError(w, http.StatusConflict, services.ErrBucketNotEmpty)
 		return
@@ -86,7 +86,7 @@ type makePublicRequest struct {
 }
 
 // handleMakePublic makes a bucket public (read-only for everyone).
-func handleMakePublic(w http.ResponseWriter, r *http.Request) {
+func (h *handler) handleMakePublic(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if name == "" {
 		writeError(w, http.StatusBadRequest, errBucketNameRequired)
@@ -98,7 +98,7 @@ func handleMakePublic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := services.MakeBucketPublic(name, req.Owner); err != nil {
+	if err := h.svc.MakePublic(name, req.Owner); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -109,15 +109,14 @@ func handleMakePublic(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleMakePrivate removes the public policy from a bucket.
-func handleMakePrivate(w http.ResponseWriter, r *http.Request) {
+func (h *handler) handleMakePrivate(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if name == "" {
 		writeError(w, http.StatusBadRequest, errBucketNameRequired)
 		return
 	}
 
-	vgwService := services.NewVersityGWService()
-	if err := vgwService.DeleteBucketPolicy(name); err != nil {
+	if err := h.svc.MakePrivate(name); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}

@@ -4,33 +4,38 @@ package api
 import (
 	"net/http"
 	"time"
+
+	"github.com/monobilisim/vgw-manager/services"
 )
+
+type handler struct{ svc *services.Service }
 
 const apiPrefix = "/v1"
 
 // NewServer creates an *http.Server with all routes registered and
 // sensible timeouts. The token is required for all routes except /healthz.
-func NewServer(version, token string) *http.Server {
+func NewServer(svc *services.Service, token string) *http.Server {
+	h := &handler{svc: svc}
 	mux := http.NewServeMux()
 
 	// Health check — no auth required.
 	mux.HandleFunc("GET /healthz", handleHealth)
 
 	// Bucket routes.
-	mux.HandleFunc("GET "+apiPrefix+"/buckets", handleListBuckets)
-	mux.HandleFunc("POST "+apiPrefix+"/buckets", mutating(handleCreateBucket))
-	mux.HandleFunc("DELETE "+apiPrefix+"/buckets/{name}", mutating(handleDeleteBucket))
-	mux.HandleFunc("POST "+apiPrefix+"/buckets/{name}/public", mutating(handleMakePublic))
-	mux.HandleFunc("POST "+apiPrefix+"/buckets/{name}/private", mutating(handleMakePrivate))
+	mux.HandleFunc("GET "+apiPrefix+"/buckets", h.handleListBuckets)
+	mux.HandleFunc("POST "+apiPrefix+"/buckets", mutating(h.handleCreateBucket))
+	mux.HandleFunc("DELETE "+apiPrefix+"/buckets/{name}", mutating(h.handleDeleteBucket))
+	mux.HandleFunc("POST "+apiPrefix+"/buckets/{name}/public", mutating(h.handleMakePublic))
+	mux.HandleFunc("POST "+apiPrefix+"/buckets/{name}/private", mutating(h.handleMakePrivate))
 
 	// User routes.
-	mux.HandleFunc("GET "+apiPrefix+"/users", handleListUsers)
-	mux.HandleFunc("GET "+apiPrefix+"/users/{access}", handleGetUser)
-	mux.HandleFunc("POST "+apiPrefix+"/users", mutating(handleCreateUser))
-	mux.HandleFunc("DELETE "+apiPrefix+"/users/{access}", mutating(handleDeleteUser))
+	mux.HandleFunc("GET "+apiPrefix+"/users", h.handleListUsers)
+	mux.HandleFunc("GET "+apiPrefix+"/users/{access}", h.handleGetUser)
+	mux.HandleFunc("POST "+apiPrefix+"/users", mutating(h.handleCreateUser))
+	mux.HandleFunc("DELETE "+apiPrefix+"/users/{access}", mutating(h.handleDeleteUser))
 
 	// Provision route.
-	mux.HandleFunc("POST "+apiPrefix+"/provision", mutating(handleProvision))
+	mux.HandleFunc("POST "+apiPrefix+"/provision", mutating(h.handleProvision))
 
 	// Catch-all for unknown routes → 404.
 	mux.HandleFunc("/", handleNotFound)

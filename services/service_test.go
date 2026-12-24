@@ -1,0 +1,98 @@
+package services
+
+import (
+	"errors"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/monobilisim/vgw-manager/models"
+)
+
+func writeFile(p, body string) error { return os.WriteFile(p, []byte(body), 0o600) }
+
+func TestListDatasets(t *testing.T) {
+	svc, z, _ := newTestService(t)
+	bs, err := svc.ListDatasets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bs) != 2 || bs[0].Name != "acme-logs" || bs[1].Name != "acme-web" {
+		t.Fatalf("buckets: %+v", bs)
+	}
+	web := bs[1]
+	if web.QuotaBytes != 1<<40 || web.UsedBytes != 512<<30 || web.Quota != "1 TiB" || !web.Dataset {
+		t.Errorf("acme-web: %+v", web)
+	}
+	if bs[0].QuotaBytes != 0 || bs[0].Quota != "none" {
+		t.Errorf("acme-logs quota: %+v", bs[0])
+	}
+	if got := z.calls[0]; !slices.Contains(got, "-Hp") || got[len(got)-1] != "tank/s3/buckets" {
+		t.Errorf("list args: %v", got)
+	}
+}
+
+func TestCreateBucketArgs(t *testing.T) {
+	svc, z, gw := newTestService(t)
+	if err := svc.CreateBucket(models.BucketCreateRequest{Name: "acme-new", Quota: "2T", Owner: "acme"}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"create", "-o", "mountpoint=/tank/s3/buckets/acme-new", "-o", "quota=2199023255552", "--", "tank/s3/buckets/acme-new"}
+	if got := z.ran("create"); len(got) != 1 || !slices.Equal(got[0], want) {
+		t.Fatalf("create args: %v", got)
+	}
+	if len(gw.reqs) != 1 || !strings.HasPrefix(gw.reqs[0], "PATCH /change-bucket-owner/?") {
+		t.Fatalf("gateway requests: %v", gw.reqs)
+	}
+}
+
+func TestCreateBucketRollsBackWhenOwnerFails(t *testing.T) {
+	svc, z, gw := newTestService(t)
+	gw.resp["PATCH /change-bucket-owner/"] = fakeResp{404, "<Error><Code>XAdminUserNotFound</Code></Error>"}
+	// The new dataset must look mounted and empty for the rollback destroy.
+	dir := t.TempDir()
+	z.out["list"] = "tank/s3/buckets/acme-new\t" + dir + "\t0\t0\t0\n"
+	err := svc.CreateBucket(models.BucketCreateRequest{Name: "acme-new", Quota: "1T", Owner: "ghost"})
+	if err == nil || !strings.Contains(err.Error(), "rolled back") {
+		t.Fatalf("err = %v", err)
+	}
+	if got := z.ran("destroy"); len(got) != 1 || got[0][2] != "tank/s3/buckets/acme-new" {
+		t.Fatalf("destroy calls: %v", got)
+	}
+}
+
+func TestDestroyDatasetRefusals(t *testing.T) {
+	svc, z, _ := newTestService(t)
+	dir := t.TempDir()
+	z.out["list"] = "tank/s3/buckets/acme-web\t" + dir + "\t0\t0\t0\n"
+
+	z.out["get"] = "no\n"
+	if _, err := svc.DeleteBucket("acme-web"); err == nil || !strings.Contains(err.Error(), "not mounted") {
+		t.Fatalf("unmounted: %v", err)
+	}
+	z.out["get"] = "yes\n"
+	os.WriteFile(dir+"/object", nil, 0o644)
+	if _, err := svc.DeleteBucket("acme-web"); !errors.Is(err, ErrBucketNotEmpty) {
+		t.Fatalf("not empty: %v", err)
+	}
+	if len(z.ran("destroy")) != 0 {
+		t.Fatal("destroy must not run")
+	}
+	os.Remove(dir + "/object")
+	if via, err := svc.DeleteBucket("acme-web"); err != nil || via != "zfs" {
+		t.Fatalf("empty: %v %v", via, err)
+	}
+}
+
+func TestProvisionRollsBackUser(t *testing.T) {
+	svc, z, gw := newTestService(t)
+	z.fail["create"] = true
+	_, err := svc.Provision(ProvisionRequest{Access: "acme2", Role: "user", Bucket: "acme-two", Quota: "1T"})
+	if err == nil || !strings.Contains(err.Error(), "user creation rolled back") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(gw.reqs) != 2 || !strings.HasPrefix(gw.reqs[0], "PATCH /create-user") || !strings.HasPrefix(gw.reqs[1], "PATCH /delete-user?access=acme2") {
+		t.Fatalf("gateway requests: %v", gw.reqs)
+	}
+}

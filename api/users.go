@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"github.com/monobilisim/vgw-manager/models"
-	"github.com/monobilisim/vgw-manager/services"
 )
 
 // Validation errors.
@@ -25,9 +24,8 @@ func maskSecret(user models.User, showSecrets bool) models.User {
 }
 
 // handleListUsers returns all users. Secrets are masked unless ?showSecrets=true.
-func handleListUsers(w http.ResponseWriter, r *http.Request) {
-	userService := services.NewUserService()
-	users, err := userService.ListUsers()
+func (h *handler) handleListUsers(w http.ResponseWriter, r *http.Request) {
+	users, err := h.svc.Users.ListUsers()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -42,15 +40,14 @@ func handleListUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleGetUser returns a single user by access key. Secret is masked unless ?showSecrets=true.
-func handleGetUser(w http.ResponseWriter, r *http.Request) {
+func (h *handler) handleGetUser(w http.ResponseWriter, r *http.Request) {
 	access := r.PathValue("access")
 	if access == "" {
 		writeError(w, http.StatusBadRequest, errors.New("access key is required"))
 		return
 	}
 
-	userService := services.NewUserService()
-	user, err := userService.GetUser(access)
+	user, err := h.svc.Users.GetUser(access)
 	if err != nil {
 		writeError(w, http.StatusNotFound, err)
 		return
@@ -71,7 +68,7 @@ type createUserRequest struct {
 }
 
 // handleCreateUser creates a new user via the VersityGW API.
-func handleCreateUser(w http.ResponseWriter, r *http.Request) {
+func (h *handler) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	var req createUserRequest
 	if !decodeJSON(w, r, &req) {
 		return
@@ -94,8 +91,7 @@ func handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		ProjectID: req.ProjectID,
 	}
 
-	vgwService := services.NewVersityGWService()
-	if err := vgwService.CreateUser(userReq); err != nil {
+	if err := h.svc.CreateUser(userReq); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -107,15 +103,14 @@ func handleCreateUser(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleDeleteUser deletes a user by access key.
-func handleDeleteUser(w http.ResponseWriter, r *http.Request) {
+func (h *handler) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	access := r.PathValue("access")
 	if access == "" {
 		writeError(w, http.StatusBadRequest, errors.New("access key is required"))
 		return
 	}
 
-	vgwService := services.NewVersityGWService()
-	if err := vgwService.DeleteUser(access); err != nil {
+	if err := h.svc.DeleteUser(access); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}

@@ -8,17 +8,17 @@ import (
 	"sort"
 
 	"github.com/monobilisim/vgw-manager/models"
+	"github.com/monobilisim/vgw-manager/size"
 )
 
-// ListMergedBuckets returns a merged list of ZFS and API buckets, sorted by name.
+// ListBuckets returns a merged list of ZFS and API buckets, sorted by name.
 // ZFS buckets are enriched with real owner info from the VersityGW API (via ACL).
 // Buckets that exist only in the API are added as placeholders.
 // Returns an error when both listings fail or a bucket policy cannot be read.
-func ListMergedBuckets() ([]models.Bucket, error) {
-	bucketService := NewBucketService()
-	vgwService := NewVersityGWService()
+func (s *Service) ListBuckets() ([]models.Bucket, error) {
+	vgwService := s.VGW
 
-	buckets, zfsErr := bucketService.ListBuckets()
+	buckets, zfsErr := s.ListDatasets()
 	if zfsErr != nil {
 		buckets = []models.Bucket{}
 	}
@@ -158,16 +158,15 @@ func policyGrantsPublicAccess(policy string) (bool, error) {
 	return false, nil
 }
 
-// RemoveBucket deletes an empty bucket and returns where it lived ("zfs" or
+// DeleteBucket deletes an empty bucket and returns where it lived ("zfs" or
 // "api"). Non-empty buckets fail with ErrBucketNotEmpty and are left intact.
-func RemoveBucket(name string) (string, error) {
+func (s *Service) DeleteBucket(name string) (string, error) {
 	if err := validateBucketName(name); err != nil {
 		return "", err
 	}
-	bucketService := NewBucketService()
-	vgwService := NewVersityGWService()
+	vgwService := s.VGW
 
-	if _, err := bucketService.GetBucket(name); err != nil {
+	if _, err := s.GetDataset(name); err != nil {
 		if !errors.Is(err, ErrBucketNotFound) {
 			return "", err
 		}
@@ -181,7 +180,7 @@ func RemoveBucket(name string) (string, error) {
 		return "api", nil
 	}
 
-	if err := bucketService.DeleteBucket(name); err != nil {
+	if err := s.destroyDataset(name); err != nil {
 		return "", err
 	}
 	if err := vgwService.DeleteBucket(name); err != nil && !IsNotFound(err) {
@@ -190,21 +189,31 @@ func RemoveBucket(name string) (string, error) {
 	return "zfs", nil
 }
 
-// CreateBucketWithOwner creates the ZFS dataset and assigns its owner; the
+// CreateBucket creates the ZFS dataset and assigns its owner; the
 // dataset is destroyed again when the owner cannot be set.
-func CreateBucketWithOwner(req models.BucketCreateRequest) error {
+func (s *Service) CreateBucket(req models.BucketCreateRequest) error {
+	if err := validateBucketName(req.Name); err != nil {
+		return err
+	}
 	if req.Owner != "" && !validAccessKey(req.Owner) {
 		return fmt.Errorf("%w: invalid owner access key", ErrInvalidInput)
 	}
-	bucketService := NewBucketService()
-	if err := bucketService.CreateBucket(req); err != nil {
+	var quota int64
+	if req.Quota != "" {
+		q, err := size.Parse(req.Quota)
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrInvalidInput, err)
+		}
+		quota = q
+	}
+	if err := s.createDataset(req.Name, quota); err != nil {
 		return err
 	}
 	if req.Owner == "" {
 		return nil
 	}
-	if err := NewVersityGWService().ChangeBucketOwner(req.Name, req.Owner); err != nil {
-		if rbErr := bucketService.DeleteBucket(req.Name); rbErr != nil {
+	if err := s.VGW.ChangeBucketOwner(req.Name, req.Owner); err != nil {
+		if rbErr := s.destroyDataset(req.Name); rbErr != nil {
 			return fmt.Errorf("failed to set bucket owner: %w (rollback failed, dataset %s left in place: %v)", err, req.Name, rbErr)
 		}
 		return fmt.Errorf("failed to set bucket owner, bucket creation rolled back: %w", err)
@@ -212,29 +221,50 @@ func CreateBucketWithOwner(req models.BucketCreateRequest) error {
 	return nil
 }
 
-// MakeBucketPublic resolves the bucket owner (if empty), generates a public
+// ChangeOwner gives a bucket to another user.
+func (s *Service) ChangeOwner(bucket, owner string) error {
+	return s.VGW.ChangeBucketOwner(bucket, owner)
+}
+
+// MakePublic resolves the bucket owner (if empty), generates a public
 // read policy, and applies it via the VersityGW API.
-func MakeBucketPublic(name, owner string) error {
+func (s *Service) MakePublic(name, owner string) error {
 	if err := validateBucketName(name); err != nil {
 		return err
 	}
-
-	vgwService := NewVersityGWService()
-
 	if owner == "" {
 		var err error
-		owner, err = vgwService.GetBucketOwner(name)
+		owner, err = s.VGW.GetBucketOwner(name)
 		if err != nil || owner == "" {
 			return fmt.Errorf("failed to resolve owner for policy generation")
 		}
 	}
-
 	policy, err := GeneratePublicPolicy(name, owner)
 	if err != nil {
 		return err
 	}
-	if err := vgwService.SetBucketPolicy(name, policy); err != nil {
+	if err := s.VGW.SetBucketPolicy(name, policy); err != nil {
 		return fmt.Errorf("failed to make bucket public: %w", err)
 	}
 	return nil
+}
+
+// MakePrivate removes the bucket policy.
+func (s *Service) MakePrivate(name string) error {
+	return s.VGW.DeleteBucketPolicy(name)
+}
+
+// CreateUser creates a gateway account.
+func (s *Service) CreateUser(req models.UserCreateRequest) error {
+	return s.VGW.CreateUser(req)
+}
+
+// UpdateUser changes the secret and/or role of an account.
+func (s *Service) UpdateUser(req models.UserUpdateRequest) error {
+	return s.VGW.UpdateUser(req)
+}
+
+// DeleteUser deletes a gateway account. Its buckets keep it as owner.
+func (s *Service) DeleteUser(access string) error {
+	return s.VGW.DeleteUser(access)
 }

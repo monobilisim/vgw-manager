@@ -7,13 +7,13 @@ import (
 )
 
 // handleProvision creates a user, a bucket, and sets the bucket owner in one call.
-func handleProvision(w http.ResponseWriter, r *http.Request) {
+func (h *handler) handleProvision(w http.ResponseWriter, r *http.Request) {
 	var req services.ProvisionRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 
-	summary, err := services.Provision(req)
+	summary, err := h.svc.Provision(req)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
