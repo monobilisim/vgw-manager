@@ -14,290 +14,146 @@
   <h1 align="center">vgw-manager</h1>
 </div>
 
-`vgw-manager` is a comprehensive management and provisioning tool for VersityGW, bridging the gap between ZFS dataset management and VersityGW's admin APIs. It allows for seamless user and bucket administration with integrated quota enforcement.
+`vgw-manager` manages VersityGW users and ZFS-backed buckets. Every bucket is a ZFS dataset with a quota; owners, policies and users go through the VersityGW admin API. The same rules apply in the CLI, the HTTP API and the TUI.
 
 ## Features
 
-*   **User Management**: Create, update, and delete users in VersityGW.
-*   **Bucket Management**:
-    *   Create and delete buckets with ZFS backend integration.
-    *   Enforce storage quotas at the filesystem level.
-    *   Manage bucket ownership and Access Control Lists (ACLs).
-    *   Toggle bucket visibility (Public/Private).
-*   **Provisioning**: A single-command provisioning workflow to set up a user and their primary bucket instantly.
-*   **Interactive TUI**: A rich, easy-to-use Terminal User Interface for interactive management.
-*   **CLI Interface**: Full non-interactive command-line support for automation and scripting.
+* Users: create, update (secret, role), delete, copy credentials in the TUI.
+* Buckets: create with a required quota, change the quota, change the owner, make public or private, delete empty buckets.
+* Provision: a user and a bucket owned by it in one step.
+* Limits: quota min/max/default and bucket naming rules (customer prefix, pattern).
+* Audit: buckets without quota or close to full, buckets without owner or dataset, public buckets.
+* `--dry-run` and `--json` on every command.
+* TUI with Buckets, Users, Audit and Settings tabs.
 
 ## Installation
 
-### Prerequisites
-
-*   Go 1.22+
-*   ZFS (zfs-utils/zfs-fuse) installed and configured on the host.
-*   VersityGW running with Admin API enabled.
-
-### Download Binary (Recommended)
-Download the latest binary for your operating system from the [Releases](https://github.com/monobilisim/vgw-manager/releases) page.
+Requirements: Linux with ZFS, VersityGW with the admin API, root (ZFS changes need it).
 
 ```bash
-# Example for Linux amd64
 wget https://github.com/monobilisim/vgw-manager/releases/latest/download/vgw-manager_Linux_x86_64.tar.gz
 tar xvf vgw-manager_Linux_x86_64.tar.gz
 sudo mv vgw-manager /usr/local/bin/
 ```
 
-### Build from Source
-
-
-```bash
-git clone https://github.com/monobilisim/vgw-manager.git
-cd vgw-manager
-make build
-```
-
-This will produce the `vgw-manager` binary in the current directory.
-
-To install system-wide:
-```bash
-sudo make install
-```
+From source (Go 1.25+): `make build`, `make test`, `sudo make install`. Later updates: `vgw-manager update`.
 
 ## Configuration
 
-The application authenticates with VersityGW and manages ZFS datasets. Configuration can be provided via a YAML file or environment variables.
+The config file is `--config`, else `$VGW_CONFIG_PATH`, else `/etc/vgw-manager.yaml`. See [`vgw-manager.example.yaml`](vgw-manager.example.yaml). `vgw-manager config init` writes a file with the default limits; `vgw-manager config show` prints the active config with secrets hidden.
 
-### Config File
-Default location: `/etc/vgw-manager.yaml`
+Environment variables override the file: `VGW_ADMIN_ACCESS`, `VGW_ADMIN_SECRET`, `VGW_ENDPOINT_URL`, `VGW_REGION`, `VGW_USERS_JSON_PATH`, `VGW_ZFS_POOL_BASE`, `VGW_MOUNT_BASE`, `VGW_API_LISTEN`, `VGW_API_TOKEN`.
 
-An example configuration file is provided in the repository: [`vgw-manager.example.yaml`](vgw-manager.example.yaml).
+### Limits
 
 ```yaml
-# vgw-manager configuration example
-# Copy this file to /etc/vgw-manager.yaml or pass via --config flag
-
-# VersityGW Admin Credentials
-adminAccess: "changeme-access"
-adminSecret: "changeme-secret"
-
-# VersityGW Endpoint
-endpointURL: "http://localhost:7070"
-region: "us-east-1"
-
-# Paths
-usersJSONPath: "/tank/s3/accounts/users.json"
-zfsPoolBase: "tank/s3/buckets"
-mountBase: "/tank/s3/buckets"
+limits:
+  quota:
+    required: true    # no bucket without a quota
+    min: 1TiB
+    max: 30TiB
+    default: 1TiB     # used when no quota is given
+  naming:
+    customers: [acme, beta]   # names must start with "<customer>-"; empty turns the rule off
+    pattern: ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$
+    enforce: error            # error refuses, warn creates and warns
+  warnings:
+    usageWarnPercent: 80
+    usageCritPercent: 95
+    poolFreePercent: 15
 ```
 
+These are the defaults. Sizes are binary like ZFS: `2T`, `2TB` and `2TiB` are all 2 TiB. Bucket names also follow the S3 rule (3-63 characters, lowercase letters, digits, dots and hyphens, ending with a letter or digit). Existing quotas outside the limits are not changed; `audit` reports them.
 
+## TUI
 
-### Environment Variables
+Run `vgw-manager` without arguments. Tabs: `1` Buckets, `2` Users, `3` Audit, `4` Settings. `:` lists every action by name, `/` filters, `r` refreshes, `?` shows all keys. `q` quits from a list, `esc` goes back, `ctrl+c` quits from anywhere.
 
-| Variable | Description |
-|----------|-------------|
-| `VGW_ADMIN_ACCESS` | VersityGW Admin Access Key |
-| `VGW_ADMIN_SECRET` | VersityGW Admin Secret Key |
-| `VGW_ENDPOINT_URL` | VersityGW Endpoint URL |
-| `VGW_ZFS_POOL_BASE` | Base ZFS pool/dataset for buckets (e.g., `tank/s3`) |
-| `VGW_USERS_JSON_PATH` | Path to `users.json` for read operations |
-| `VGW_API_LISTEN` | API server listen address (default: `127.0.0.1:8080`) |
-| `VGW_API_TOKEN` | Bearer token for API authentication (required for `--serve`) |
+* Buckets: `enter` details with access (policy and ACL, `v` raw policy), `n` new bucket or provision, `e` quota, `o` owner, `p`/`P` public/private, `d` delete, `s` sort.
+* Users: `enter` details and owned buckets, `n` new, `e` edit, `c` copy access key and secret, `d` delete.
+* Audit: `enter` opens the bucket or user, `f` opens the quota or owner form for the finding.
+* Settings: edit the limits, `s` shows the changes and saves the config file.
 
-## Usage
+Forms show what will run before you confirm. Deleting and making public ask you to type the name. With `--dry-run` the header shows `DRY RUN` and nothing changes.
 
-### Interactive Mode
-Run without arguments to launch the TUI:
-```bash
-vgw-manager
-```
-
-The Interactive Mode provides a rich terminal interface for all operations.
-
-#### Navigation
-*   **Arrow Keys / HJKL**: Navigate menus and lists.
-*   **Enter**: Select item or confirm action.
-*   **Esc**: Go back.
-*   **Q / Ctrl+C**: Quit.
-
-#### User Management
-*   **List Users**: View all users.
-    *   Press **c** to copy credentials to clipboard.
-    *   Press **e** to edit a user.
-    *   Press **d** to delete a user.
-*   **Create User**: Setup new access/secret keys with specific roles (admin, user, userplus).
-
-#### Bucket Management
-*   **List Buckets**: View all buckets with real-time usage stats (Quota, Used, Available) and ownership status.
-    *   Press **d** to delete a bucket.
-    *   Press **p** (lowercase) to make a bucket **Public** (Read-only for everyone).
-    *   Press **P** (uppercase) to make a bucket **Private** (Remove public policy).
-*   **Create Bucket**: Create new ZFS-backed buckets with storage quotas.
-*   **Change Owner**: Transfer bucket ownership to another user.
-
-#### Operations
-*   **Provision**: A wizard to create a User, a Bucket, and assign ownership/quotas in a single flow.
-    *   Supports setting specific **UID**, **GID**, and **ProjectID** for advanced integration.
-    *   Auto-generates **Secret Keys** if left blank.
-
-
-#### Advanced Details
-*   **Architecture**: `vgw-manager` operates on two layers:
-    1.  **ZFS Layer**: Manages physical storage, datasets, and quotas directly on the host (requires root).
-    2.  **VersityGW Layer**: Manages metadata, users, and ACLs via the Admin API.
-*   **Roles**:
-    *   `admin`: Full access to all operations.
-    *   `user`: Standard S3 access to owned buckets.
-    *   `userplus`: Can create buckets and manage own users.
-*   **Public Buckets**: Setting a bucket to "Public" applies a policy granting `s3:GetObject` (Read-Only) to `*` (everyone) while maintaining full R/W access for the owner.
-
-### CLI Commands
-
-**User Management**
-```bash
-# Create User
-vgw-manager --create-user --access "alice" --secret "securepass" --role "user" (optional --uid --gid)
-
-# Delete User
-vgw-manager --delete-user --access "alice"
-```
-
-**Bucket Management**
-```bash
-# Create Bucket with Quota
-vgw-manager --create-bucket --bucket "archive" --quota "1T" --owner "alice"
-
-# Make Bucket Public
-vgw-manager --make-public --bucket "archive" --owner "alice"
-
-# List Buckets (JSON output)
-vgw-manager --list-buckets --json
-```
-
-**Provisioning**
-```bash
-# Provision User & Bucket
-vgw-manager --provision --access "bob" --bucket "bob-data" --quota "500G"
-```
-
-### API Server
-
-Run with `--serve` to start the HTTP API server:
+## CLI
 
 ```bash
-vgw-manager --serve
+vgw-manager user list                      # with secrets
+vgw-manager user info alice
+vgw-manager user create alice --role user  # secret generated unless --secret
+vgw-manager user update alice --new-secret # or --secret S, --role R
+vgw-manager user delete alice
+
+vgw-manager bucket list [--sort name|usage|size] [--no-quota] [--customer acme]
+vgw-manager bucket info acme-data
+vgw-manager bucket create acme-data --quota 2T --owner alice
+vgw-manager bucket quota acme-data 3T      # or "none" when limits.quota.required is false
+vgw-manager bucket owner acme-data bob     # --keep-policy=true by default
+vgw-manager bucket public acme-data
+vgw-manager bucket private acme-data
+vgw-manager bucket delete acme-data
+
+vgw-manager provision acme-data --access alice --quota 2T
+vgw-manager audit
+vgw-manager serve
 ```
 
-**Configuration**: `apiToken` is required in the config file (or the `VGW_API_TOKEN` environment variable) and must be at least 32 characters (e.g. `openssl rand -hex 32`). The server refuses to start without it. `apiListen` defaults to `127.0.0.1:8080` and must be a loopback address: the API is plain HTTP, so put a TLS reverse proxy in front for remote access. To listen on a trusted private network instead, set `apiAllowRemote: true`.
+Global flags: `--config`, `--json`, `--dry-run` (all checks run, nothing changes, the planned steps are printed), `--yes` (no confirmation). `user delete`, `bucket delete` and `bucket public` ask for `yes` unless `--yes` or `--dry-run` is given.
 
-**Bucket deletion** only removes empty buckets. A ZFS dataset is destroyed only when it is mounted, its directory holds nothing but `.sgwtmp`, and it has no snapshots (`zfs destroy` runs without `-r`). Non-empty buckets return `409 Conflict`.
+### Rules worth knowing
 
-#### Endpoints
+* A quota is a ZFS quota: a hard limit, writes fail when the bucket is full.
+* A quota below the space already used is refused.
+* Only empty buckets are deleted. The dataset must be mounted, hold nothing but `.sgwtmp` and have no snapshots (`zfs destroy` runs without `-r`).
+* A user that still owns buckets cannot be deleted; change the owner of those buckets first.
+* A bucket is public when its policy allows `Principal "*"` or its ACL grants the AllUsers group. `public` sets a public-read policy that keeps write access for the owner. `private` deletes the policy and resets a public ACL to private.
+* VersityGW deletes the policy and the ACL when the owner changes. With `--keep-policy` (default) the policy is applied again, and a public read ACL comes back as the `public-read` canned ACL. Public write ACL grants are not restored; a warning says so.
+* `admin` and `userplus` accounts can create buckets through S3 without a dataset or quota. This is not blocked; `audit` reports such buckets.
 
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/healthz` | Health check (no auth) |
-| GET | `/v1/buckets` | List all buckets |
-| POST | `/v1/buckets` | Create a bucket |
-| DELETE | `/v1/buckets/{name}` | Delete a bucket |
-| POST | `/v1/buckets/{name}/public` | Make bucket public |
-| POST | `/v1/buckets/{name}/private` | Make bucket private |
-| GET | `/v1/users` | List all users |
-| GET | `/v1/users/{access}` | Get a single user |
-| POST | `/v1/users` | Create a user |
-| DELETE | `/v1/users/{access}` | Delete a user |
-| POST | `/v1/provision` | Provision user + bucket + owner |
+### Audit
 
-#### Examples
+`vgw-manager audit` only reads. Exit code: `0` clean or info only, `1` warnings, `2` critical findings.
+
+* crit: bucket without a ZFS dataset, dataset without a quota, usage at or above `usageCritPercent`.
+* warn: usage at or above `usageWarnPercent`, quota outside min/max, unmounted dataset, dataset the gateway does not list, bucket without owner or with an owner that does not exist, name rule violations, user without buckets, pool free space below `poolFreePercent`.
+* info: public buckets (policy or ACL), buckets owned by the admin account, `admin`/`userplus` users, quotas adding up to more than the pool.
+
+## API
+
+`vgw-manager serve` starts the HTTP API on `apiListen` (default `127.0.0.1:8080`). The systemd unit [`vgw-manager-api.service`](vgw-manager-api.service) runs `vgw-manager serve`.
+
+* `apiToken` (or `apiTokenFile`, or `VGW_API_TOKEN`): when set, every route except `/healthz` needs `Authorization: Bearer <token>`. At least 32 characters (`openssl rand -hex 32`).
+* `apiAllowedNetworks`: client networks in CIDR. When set, every request, `/healthz` included, must come from one of them.
+* At least one of the two must be set, and a non-loopback `apiListen` needs `apiAllowedNetworks`. The API is plain HTTP; put a TLS proxy in front for remote clients.
+* Every changing endpoint accepts `?dryRun=true` and answers `{"dryRun":true,"actions":[...],"warnings":[...]}`.
+* Errors: `400` invalid input or a limit, `404` not found, `409` bucket not empty or user still owns buckets.
+
+| Method | Path | Body / query |
+|--------|------|--------------|
+| GET | `/healthz` | |
+| GET | `/v1/buckets` | `?customer=`, `?noquota=true`, `?public=true\|false` |
+| GET | `/v1/buckets/{name}` | customer, usage and access |
+| POST | `/v1/buckets` | `{name, quota?, noQuota?, owner?}` |
+| PUT | `/v1/buckets/{name}/quota` | `{quota}` or `{noQuota: true}` |
+| POST | `/v1/buckets/{name}/owner` | `{owner, keepPolicy?}` (default true) |
+| POST | `/v1/buckets/{name}/public` | `{owner?}` |
+| POST | `/v1/buckets/{name}/private` | |
+| DELETE | `/v1/buckets/{name}` | |
+| GET | `/v1/users` | `?showSecrets=true` (secrets are `***` otherwise) |
+| GET | `/v1/users/{access}` | `?showSecrets=true` |
+| POST | `/v1/users` | `{access, secret?, role, userID, groupID, projectID}` |
+| PATCH | `/v1/users/{access}` | `{secret}` or `{newSecret: true}`, `{role}` |
+| DELETE | `/v1/users/{access}` | |
+| POST | `/v1/provision` | `{access, secret?, role, userID, groupID, projectID, bucket, quota?, owner?}` |
+| GET | `/v1/audit` | |
 
 ```bash
-# Health check
-curl http://127.0.0.1:8080/healthz
-
-# List buckets
-curl -H "Authorization: Bearer $VGW_API_TOKEN" http://127.0.0.1:8080/v1/buckets
-
-# Create bucket
-curl -X POST -H "Authorization: Bearer $VGW_API_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"name":"my-bucket","quota":"1T","owner":"alice"}' \
-  http://127.0.0.1:8080/v1/buckets
-
-# Delete bucket
-curl -X DELETE -H "Authorization: Bearer $VGW_API_TOKEN" \
-  http://127.0.0.1:8080/v1/buckets/my-bucket
-
-# Make bucket public
-curl -X POST -H "Authorization: Bearer $VGW_API_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"owner":"alice"}' \
-  http://127.0.0.1:8080/v1/buckets/my-bucket/public
-
-# Make bucket private
-curl -X POST -H "Authorization: Bearer $VGW_API_TOKEN" \
-  http://127.0.0.1:8080/v1/buckets/my-bucket/private
-
-# List users (secrets masked)
-curl -H "Authorization: Bearer $VGW_API_TOKEN" http://127.0.0.1:8080/v1/users
-
-# List users (show secrets)
-curl -H "Authorization: Bearer $VGW_API_TOKEN" \
-  "http://127.0.0.1:8080/v1/users?showSecrets=true"
-
-# Get single user
-curl -H "Authorization: Bearer $VGW_API_TOKEN" \
-  http://127.0.0.1:8080/v1/users/alice
-
-# Create user
-curl -X POST -H "Authorization: Bearer $VGW_API_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"access":"alice","secret":"secret123","role":"user"}' \
-  http://127.0.0.1:8080/v1/users
-
-# Delete user
-curl -X DELETE -H "Authorization: Bearer $VGW_API_TOKEN" \
-  http://127.0.0.1:8080/v1/users/alice
-
-# Provision user + bucket
-curl -X POST -H "Authorization: Bearer $VGW_API_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"access":"bob","role":"user","bucket":"bob-data","quota":"500G"}' \
-  http://127.0.0.1:8080/v1/provision
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8080/v1/buckets
+curl -X POST -H "Authorization: Bearer $TOKEN" -d '{"name":"acme-data","quota":"2T","owner":"alice"}' \
+  "http://127.0.0.1:8080/v1/buckets?dryRun=true"
+curl -X PUT -H "Authorization: Bearer $TOKEN" -d '{"quota":"3T"}' http://127.0.0.1:8080/v1/buckets/acme-data/quota
 ```
-
-#### Example Responses
-
-```json
-// GET /v1/buckets
-[
-  {
-    "name": "my-bucket",
-    "mountpoint": "/tank/s3/buckets/my-bucket",
-    "quota": "1T",
-    "used": "100G",
-    "available": "900G",
-    "owner": "alice",
-    "public": false
-  }
-]
-```
-
-```json
-// POST /v1/provision
-{
-  "access": "bob",
-  "secret": "auto-generated-secret",
-  "role": "user",
-  "userID": 0,
-  "groupID": 0,
-  "projectID": 0,
-  "bucket": "bob-data",
-  "quota": "500G",
-  "owner": "bob",
-  "secretGenerated": true
-}
-```
-
-**Note**: Secrets are masked with `***` by default. Pass `?showSecrets=true` to reveal actual secret values.
 
 ## License
 
