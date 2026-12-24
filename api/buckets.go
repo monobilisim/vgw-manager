@@ -37,18 +37,14 @@ func (h *handler) handleCreateBucket(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, errBucketNameRequired)
 		return
 	}
-	warnings, err := h.svc.CreateBucket(models.BucketCreateRequest{
+	res, err := h.svc.CreateBucket(models.BucketCreateRequest{
 		Name: req.Name, Quota: req.Quota, Unlimited: req.NoQuota, Owner: req.Owner,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{
-		"name":     req.Name,
-		"owner":    req.Owner,
-		"warnings": warnings,
-	})
+	writeJSON(w, http.StatusCreated, res)
 }
 
 // handleDeleteBucket deletes an empty bucket; non-empty buckets get 409.
@@ -114,7 +110,7 @@ func (h *handler) handleMakePrivate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.svc.MakePrivate(name); err != nil {
+	if _, err := h.svc.MakePrivate(name); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}

@@ -91,7 +91,7 @@ func (s *Service) Provision(req ProvisionRequest) (ProvisionSummary, error) {
 		ProjectID: req.ProjectID,
 	}
 
-	if err := vgwService.CreateUser(userReq); err != nil {
+	if err := s.CreateUser(userReq); err != nil {
 		return summary, fmt.Errorf("failed to create user: %w", err)
 	}
 

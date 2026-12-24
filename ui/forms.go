@@ -403,14 +403,14 @@ func (m Model) handleCreateBucket() (tea.Model, tea.Cmd) {
 		m.errorMessage = "Bucket name is required"
 		return m, nil
 	}
-	warnings, err := m.svc.CreateBucket(req)
+	res, err := m.svc.CreateBucket(req)
 	if err != nil {
 		m.errorMessage = fmt.Sprintf("Failed to create bucket: %v", err)
 		return m, nil
 	}
 
-	m.successMessage = fmt.Sprintf("Bucket '%s' created successfully!", req.Name)
-	for _, w := range warnings {
+	m.successMessage = fmt.Sprintf("Bucket '%s' created with quota %s.", req.Name, res.Quota)
+	for _, w := range res.Warnings {
 		m.successMessage += "\nWarning: " + w
 	}
 	m.currentView = m.returnView
@@ -433,7 +433,7 @@ func (m Model) handleChangeOwner() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	warnings, err := m.svc.ChangeOwner(bucket, owner)
+	warnings, err := m.svc.ChangeOwner(bucket, owner, true)
 	if err != nil {
 		m.errorMessage = fmt.Sprintf("Failed to change owner: %v", err)
 		return m, nil

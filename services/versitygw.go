@@ -300,6 +300,22 @@ func (s *VersityGWService) DeleteBucketPolicy(bucket string) error {
 	return nil
 }
 
+// SetBucketCannedACL replaces a bucket ACL with a canned ACL such as "private".
+func (s *VersityGWService) SetBucketCannedACL(bucket, acl string) error {
+	if err := validateBucketName(bucket); err != nil {
+		return err
+	}
+	httpReq, err := http.NewRequest(http.MethodPut, fmt.Sprintf("%s/%s?acl", s.endpoint, bucket), nil)
+	if err != nil {
+		return fmt.Errorf("failed to create request: %w", err)
+	}
+	httpReq.Header.Set("X-Amz-Acl", acl)
+	if _, err := s.signAndSend(httpReq, []byte{}); err != nil {
+		return fmt.Errorf("failed to set bucket ACL: %w", err)
+	}
+	return nil
+}
+
 // DeleteBucket deletes a bucket (must be empty)
 func (s *VersityGWService) DeleteBucket(bucket string) error {
 	if err := validateBucketName(bucket); err != nil {

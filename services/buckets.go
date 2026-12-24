@@ -143,7 +143,7 @@ func (s *Service) createDataset(name string, quota int64) error {
 		args = append(args, "-o", fmt.Sprintf("quota=%d", quota))
 	}
 	args = append(args, "--", s.datasetPath(name))
-	if output, err := s.ZFS.Run(args...); err != nil {
+	if output, err := s.zfs(args...); err != nil {
 		return fmt.Errorf("failed to create ZFS bucket: %w (output: %s)", err, string(output))
 	}
 	return nil
@@ -168,7 +168,7 @@ func (s *Service) destroyDataset(name string) error {
 	if err := checkBucketDirEmpty(bucket.Mountpoint); err != nil {
 		return err
 	}
-	if output, err := s.ZFS.Run("destroy", "--", zfsPath); err != nil {
+	if output, err := s.zfs("destroy", "--", zfsPath); err != nil {
 		return fmt.Errorf("failed to delete ZFS bucket: %w (output: %s)", err, string(output))
 	}
 	return nil
@@ -233,7 +233,7 @@ func (s *Service) SetQuota(name, input string, unlimited bool) (QuotaChange, err
 	if quota > 0 {
 		value = strconv.FormatInt(quota, 10)
 	}
-	if out, err := s.ZFS.Run("set", "quota="+value, "--", s.datasetPath(name)); err != nil {
+	if out, err := s.zfs("set", "quota="+value, "--", s.datasetPath(name)); err != nil {
 		return c, fmt.Errorf("failed to set quota: %w (output: %s)", err, string(out))
 	}
 	return c, nil

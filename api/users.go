@@ -109,13 +109,15 @@ func (h *handler) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.svc.DeleteUser(access); err != nil {
+	warnings, err := h.svc.DeleteUser(access)
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{
-		"access": access,
-		"status": "deleted",
+	writeJSON(w, http.StatusOK, map[string]any{
+		"access":   access,
+		"status":   "deleted",
+		"warnings": warnings,
 	})
 }

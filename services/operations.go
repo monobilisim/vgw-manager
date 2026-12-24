@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/monobilisim/vgw-manager/models"
 )
@@ -171,7 +172,7 @@ func (s *Service) DeleteBucket(name string) (string, error) {
 			return "", err
 		}
 		// Not a dataset here: VersityGW itself refuses non-empty buckets with 409.
-		if err := vgwService.DeleteBucket(name); err != nil {
+		if err := s.do("gateway: delete bucket "+name, func() error { return vgwService.DeleteBucket(name) }); err != nil {
 			if hasStatus(err, http.StatusConflict) {
 				return "", fmt.Errorf("%w: %w", ErrBucketNotEmpty, err)
 			}
@@ -183,7 +184,7 @@ func (s *Service) DeleteBucket(name string) (string, error) {
 	if err := s.destroyDataset(name); err != nil {
 		return "", err
 	}
-	if err := vgwService.DeleteBucket(name); err != nil && !IsNotFound(err) {
+	if err := s.do("gateway: delete bucket "+name, func() error { return vgwService.DeleteBucket(name) }); err != nil && !IsNotFound(err) {
 		return "", fmt.Errorf("ZFS dataset destroyed but API delete failed: %w", err)
 	}
 	return "zfs", nil
@@ -216,23 +217,66 @@ func (s *Service) prepareBucket(req models.BucketCreateRequest) (int64, []string
 	return quota, warnings, nil
 }
 
+// CreateResult describes a created bucket. Warnings come from naming limits in warn mode.
+type CreateResult struct {
+	Name       string   `json:"name"`
+	Quota      string   `json:"quota"`
+	QuotaBytes int64    `json:"quotaBytes"`
+	Owner      string   `json:"owner"`
+	Warnings   []string `json:"warnings,omitempty"`
+}
+
 // CreateBucket checks the limits, creates the ZFS dataset and assigns its owner;
-// the dataset is destroyed again when the owner cannot be set. Warnings come
-// from naming limits in warn mode.
-func (s *Service) CreateBucket(req models.BucketCreateRequest) ([]string, error) {
+// the dataset is destroyed again when the owner cannot be set.
+func (s *Service) CreateBucket(req models.BucketCreateRequest) (CreateResult, error) {
+	res := CreateResult{Name: req.Name, Owner: req.Owner}
 	if req.Owner != "" {
 		if !validAccessKey(req.Owner) {
-			return nil, fmt.Errorf("%w: invalid owner access key", ErrInvalidInput)
+			return res, fmt.Errorf("%w: invalid owner access key", ErrInvalidInput)
 		}
 		if _, err := s.Users.GetUser(req.Owner); err != nil {
-			return nil, fmt.Errorf("%w: owner %s does not exist", ErrInvalidInput, req.Owner)
+			return res, fmt.Errorf("%w: owner %s does not exist", ErrInvalidInput, req.Owner)
 		}
 	}
 	quota, warnings, err := s.prepareBucket(req)
 	if err != nil {
-		return nil, err
+		return res, err
 	}
-	return warnings, s.createBucket(req.Name, quota, req.Owner)
+	res.Quota, res.QuotaBytes, res.Warnings = quotaText(quota), quota, warnings
+	return res, s.createBucket(req.Name, quota, req.Owner)
+}
+
+// BucketInfo is one bucket with its customer, usage and access.
+// UsagePercent is nil without a quota; Access is nil when the gateway does not list the bucket.
+type BucketInfo struct {
+	models.Bucket
+	Customer     string  `json:"customer"`
+	UsagePercent *int    `json:"usagePercent"`
+	Access       *Access `json:"access"`
+}
+
+// GetBucket returns one bucket from the merged list, with its policy and public ACL grants.
+func (s *Service) GetBucket(name string) (BucketInfo, error) {
+	buckets, err := s.ListBuckets()
+	if err != nil {
+		return BucketInfo{}, err
+	}
+	for _, b := range buckets {
+		if b.Name != name {
+			continue
+		}
+		info := BucketInfo{Bucket: b, Customer: CustomerOf(s.Cfg.Limits.Naming, name)}
+		if p := UsagePercent(b); p >= 0 {
+			info.UsagePercent = &p
+		}
+		if access, err := s.BucketAccess(name); err == nil {
+			info.Access = &access
+		} else if !IsNotFound(err) {
+			return info, err
+		}
+		return info, nil
+	}
+	return BucketInfo{}, fmt.Errorf("%w: %s", ErrBucketNotFound, name)
 }
 
 func (s *Service) createBucket(name string, quota int64, owner string) error {
@@ -242,7 +286,7 @@ func (s *Service) createBucket(name string, quota int64, owner string) error {
 	if owner == "" {
 		return nil
 	}
-	if err := s.VGW.ChangeBucketOwner(name, owner); err != nil {
+	if err := s.changeOwner(name, owner); err != nil {
 		if rbErr := s.destroyDataset(name); rbErr != nil {
 			return fmt.Errorf("failed to set bucket owner: %w (rollback failed, dataset %s left in place: %v)", err, name, rbErr)
 		}
@@ -252,21 +296,43 @@ func (s *Service) createBucket(name string, quota int64, owner string) error {
 }
 
 // ChangeOwner gives a bucket to another user. The gateway replaces the ACL
-// and deletes the bucket policy; the returned warnings say what was lost.
-func (s *Service) ChangeOwner(bucket, owner string) ([]string, error) {
+// and deletes the bucket policy. With keepPolicy the policy is applied again:
+// a public policy as the public-read template for the new owner, any other
+// policy unchanged. The returned warnings say what was lost.
+func (s *Service) ChangeOwner(bucket, owner string, keepPolicy bool) ([]string, error) {
+	if !validAccessKey(owner) {
+		return nil, fmt.Errorf("%w: invalid owner access key", ErrInvalidInput)
+	}
+	if _, err := s.Users.GetUser(owner); err != nil {
+		return nil, fmt.Errorf("%w: owner %s does not exist", ErrInvalidInput, owner)
+	}
 	access, err := s.BucketAccess(bucket)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.VGW.ChangeBucketOwner(bucket, owner); err != nil {
+	policy := access.Policy
+	if keepPolicy && access.PolicyPublic {
+		if policy, err = GeneratePublicPolicy(bucket, owner); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.changeOwner(bucket, owner); err != nil {
 		return nil, err
 	}
 	var warnings []string
-	if access.Policy != "" {
+	switch {
+	case access.Policy != "" && keepPolicy:
+		if err := s.do("gateway: apply the policy of "+bucket+" again", func() error { return s.VGW.SetBucketPolicy(bucket, policy) }); err != nil {
+			return nil, fmt.Errorf("owner changed but the policy could not be applied again: %w", err)
+		}
+	case access.Policy != "":
 		warnings = append(warnings, "the bucket policy was deleted by the owner change")
 	}
-	if access.Public {
-		warnings = append(warnings, "the bucket was public and is private now; make it public again if needed")
+	if len(access.ACLPublicGrants) > 0 {
+		warnings = append(warnings, "the public ACL grants were removed by the owner change")
+	}
+	if access.Public && (!keepPolicy || !access.PolicyPublic) {
+		warnings = append(warnings, "the bucket was public and is private now")
 	}
 	return warnings, nil
 }
@@ -290,28 +356,82 @@ func (s *Service) MakePublic(name, owner string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.VGW.SetBucketPolicy(name, policy); err != nil {
+	if err := s.do("gateway: set public-read policy on "+name+" (owner "+owner+")", func() error { return s.VGW.SetBucketPolicy(name, policy) }); err != nil {
 		return fmt.Errorf("failed to make bucket public: %w", err)
 	}
 	return nil
 }
 
-// MakePrivate removes the bucket policy.
-func (s *Service) MakePrivate(name string) error {
-	return s.VGW.DeleteBucketPolicy(name)
+// MakePrivate removes the bucket policy and resets an ACL that grants all users
+// to the canned "private" ACL. It reports false when there was nothing to remove.
+func (s *Service) MakePrivate(name string) (bool, error) {
+	access, err := s.BucketAccess(name)
+	if err != nil {
+		return false, err
+	}
+	if access.Policy != "" {
+		if err := s.do("gateway: delete the policy of "+name, func() error { return s.VGW.DeleteBucketPolicy(name) }); err != nil {
+			return false, err
+		}
+	}
+	if len(access.ACLPublicGrants) > 0 {
+		if err := s.do("gateway: set the ACL of "+name+" to private", func() error { return s.VGW.SetBucketCannedACL(name, "private") }); err != nil {
+			return false, err
+		}
+	}
+	return access.Policy != "" || len(access.ACLPublicGrants) > 0, nil
+}
+
+func checkRole(role string) error {
+	if role != "admin" && role != "user" && role != "userplus" {
+		return fmt.Errorf("%w: role must be admin, user, or userplus", ErrInvalidInput)
+	}
+	return nil
 }
 
 // CreateUser creates a gateway account.
 func (s *Service) CreateUser(req models.UserCreateRequest) error {
-	return s.VGW.CreateUser(req)
+	if !validAccessKey(req.Access) || req.Secret == "" {
+		return fmt.Errorf("%w: access and secret are required", ErrInvalidInput)
+	}
+	if err := checkRole(req.Role); err != nil {
+		return err
+	}
+	return s.do(fmt.Sprintf("gateway: create user %s (role %s)", req.Access, req.Role), func() error { return s.VGW.CreateUser(req) })
 }
 
 // UpdateUser changes the secret and/or role of an account.
 func (s *Service) UpdateUser(req models.UserUpdateRequest) error {
-	return s.VGW.UpdateUser(req)
+	if req.Role != "" {
+		if err := checkRole(req.Role); err != nil {
+			return err
+		}
+	}
+	return s.do("gateway: update user "+req.Access, func() error { return s.VGW.UpdateUser(req) })
 }
 
-// DeleteUser deletes a gateway account. Its buckets keep it as owner.
-func (s *Service) DeleteUser(access string) error {
-	return s.VGW.DeleteUser(access)
+// DeleteUser deletes a gateway account. The gateway leaves its buckets
+// owned by the deleted account; the warnings name them.
+func (s *Service) DeleteUser(access string) ([]string, error) {
+	owners, err := s.VGW.ListBucketOwners()
+	if err != nil {
+		return nil, err
+	}
+	if err := s.do("gateway: delete user "+access, func() error { return s.VGW.DeleteUser(access) }); err != nil {
+		return nil, err
+	}
+	var owned []string
+	for _, o := range owners {
+		if o.Owner == access {
+			owned = append(owned, o.Name)
+		}
+	}
+	if len(owned) == 0 {
+		return nil, nil
+	}
+	return []string{fmt.Sprintf("buckets still owned by the deleted user: %s", strings.Join(owned, ", "))}, nil
+}
+
+func (s *Service) changeOwner(bucket, owner string) error {
+	return s.do("gateway: change owner of "+bucket+" to "+owner, func() error { return s.VGW.ChangeBucketOwner(bucket, owner) })
 }

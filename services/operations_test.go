@@ -146,16 +146,31 @@ func TestListBucketsOwnersAndPublic(t *testing.T) {
 	}
 }
 
-func TestChangeOwnerWarnsAboutPolicy(t *testing.T) {
+func TestChangeOwnerPolicy(t *testing.T) {
 	svc, _, gw := newTestService(t)
 	gatewayWithBuckets(gw)
-	warnings, err := svc.ChangeOwner("acme-web", "acme")
-	if err != nil || len(warnings) != 2 {
-		t.Fatalf("public bucket: %v %v", warnings, err)
-	}
-	warnings, err = svc.ChangeOwner("acme-api", "acme")
+
+	warnings, err := svc.ChangeOwner("acme-web", "globex", true)
 	if err != nil || len(warnings) != 0 {
-		t.Fatalf("private bucket: %v %v", warnings, err)
+		t.Fatalf("keep policy: %v %v", warnings, err)
+	}
+	m := gw.mutations()
+	if len(m) != 2 || !strings.HasPrefix(m[1], "PUT /acme-web?policy") || !strings.Contains(gw.bodies[len(gw.bodies)-1], `"AWS": "globex"`) {
+		t.Fatalf("policy not applied for the new owner: %v", m)
+	}
+
+	gw.reqs = nil
+	warnings, err = svc.ChangeOwner("acme-web", "globex", false)
+	if err != nil || len(warnings) != 2 || len(gw.mutations()) != 1 {
+		t.Fatalf("drop policy: %v %v %v", warnings, err, gw.mutations())
+	}
+
+	warnings, err = svc.ChangeOwner("acme-logs", "globex", true)
+	if err != nil || len(warnings) != 2 {
+		t.Fatalf("public acl: %v %v", warnings, err)
+	}
+	if _, err := svc.ChangeOwner("acme-api", "ghost", true); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("missing owner: %v", err)
 	}
 }
 

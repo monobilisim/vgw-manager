@@ -2,6 +2,7 @@ package services
 
 import (
 	"os/exec"
+	"strings"
 
 	"github.com/monobilisim/vgw-manager/config"
 )
@@ -25,6 +26,48 @@ type Service struct {
 	ZFS   Runner
 	VGW   *VersityGWService
 	Users *UserService
+
+	// plan collects the changes a dry run would make; nil runs them.
+	plan *[]string
+}
+
+// DryRun returns a copy of the Service that runs every check and read but
+// records changes instead of making them. Planned lists them.
+func (s *Service) DryRun() *Service {
+	c := *s
+	c.plan = &[]string{}
+	return &c
+}
+
+// Planned returns the changes recorded by a dry run.
+func (s *Service) Planned() []string {
+	if s.plan == nil {
+		return nil
+	}
+	return *s.plan
+}
+
+// IsDryRun reports whether changes are only recorded.
+func (s *Service) IsDryRun() bool { return s.plan != nil }
+
+// do runs a change, or records it in a dry run.
+func (s *Service) do(action string, change func() error) error {
+	if s.plan != nil {
+		*s.plan = append(*s.plan, action)
+		return nil
+	}
+	return change()
+}
+
+// zfs runs a zfs command that changes state.
+func (s *Service) zfs(args ...string) ([]byte, error) {
+	var out []byte
+	err := s.do("zfs "+strings.Join(args, " "), func() error {
+		var err error
+		out, err = s.ZFS.Run(args...)
+		return err
+	})
+	return out, err
 }
 
 // New returns a Service for the configuration.

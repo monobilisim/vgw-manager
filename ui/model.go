@@ -298,10 +298,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) executeConfirmedAction() (tea.Model, tea.Cmd) {
 	switch m.pendingAction {
 	case "delete_user":
-		if err := m.svc.DeleteUser(m.pendingTarget); err != nil {
+		if warnings, err := m.svc.DeleteUser(m.pendingTarget); err != nil {
 			m.errorMessage = fmt.Sprintf("Failed to delete user: %v", err)
 		} else {
 			m.successMessage = fmt.Sprintf("User '%s' deleted", m.pendingTarget)
+			for _, w := range warnings {
+				m.successMessage += "\nWarning: " + w
+			}
 			users, err := m.svc.Users.ListUsers()
 			if err == nil {
 				m.users = users
@@ -406,19 +409,14 @@ func (m Model) executeConfirmedAction() (tea.Model, tea.Cmd) {
 		}
 
 	case "make_private":
-		_, err := m.svc.VGW.GetBucketPolicy(m.pendingTarget)
-		if err != nil {
-			if services.IsNotFound(err) {
-				m.successMessage = fmt.Sprintf("Bucket '%s' is already PRIVATE (no policy).", m.pendingTarget)
-			} else {
-				m.errorMessage = fmt.Sprintf("Failed to check policy: %v", err)
-			}
-		} else {
-			if err := m.svc.MakePrivate(m.pendingTarget); err != nil {
-				m.errorMessage = fmt.Sprintf("Failed to make private: %v", err)
-			} else {
-				m.successMessage = fmt.Sprintf("Bucket '%s' is now PRIVATE (policy removed).", m.pendingTarget)
-			}
+		changed, err := m.svc.MakePrivate(m.pendingTarget)
+		switch {
+		case err != nil:
+			m.errorMessage = fmt.Sprintf("Failed to make private: %v", err)
+		case changed:
+			m.successMessage = fmt.Sprintf("Bucket '%s' is now PRIVATE.", m.pendingTarget)
+		default:
+			m.successMessage = fmt.Sprintf("Bucket '%s' is already PRIVATE.", m.pendingTarget)
 		}
 	}
 
