@@ -1,4 +1,4 @@
-.PHONY: build install clean run help
+.PHONY: build install clean run help test
 
 # Binary name
 BINARY_NAME=vgw-manager
@@ -9,6 +9,11 @@ build:
 	@echo "Building $(BINARY_NAME)..."
 	@go build -o $(BINARY_NAME)
 	@echo "Build complete!"
+
+# Run vet and tests
+test:
+	@go vet ./...
+	@go test ./...
 
 # Install the binary to /usr/local/bin
 install: build
@@ -37,6 +42,7 @@ uninstall:
 help:
 	@echo "Available commands:"
 	@echo "  make build      - Build the application"
+	@echo "  make test       - Run go vet and the tests"
 	@echo "  make install    - Build and install to $(INSTALL_PATH)"
 	@echo "  make uninstall  - Remove installed binary"
 	@echo "  make clean      - Remove build artifacts"
