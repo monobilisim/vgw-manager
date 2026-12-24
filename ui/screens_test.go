@@ -3,12 +3,14 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
 
+	"github.com/monobilisim/vgw-manager/config"
 	"github.com/monobilisim/vgw-manager/internal/fake"
 	"github.com/monobilisim/vgw-manager/services"
 )
@@ -23,8 +25,10 @@ func TestScreens(t *testing.T) {
 	lipgloss.SetColorProfile(termenv.TrueColor)
 	lipgloss.SetHasDarkBackground(true)
 	copyToClipboard = func(string) {}
+	// The demo config lives in a temp dir; the screens show the real default path.
 	save := func(name string, m *model) {
-		_ = os.WriteFile(filepath.Join(dir, name+".ans"), []byte(m.View()), 0o644)
+		v := strings.ReplaceAll(m.View(), m.svc.Cfg.Path(), config.DefaultConfigPath)
+		_ = os.WriteFile(filepath.Join(dir, name+".ans"), []byte(v), 0o644)
 	}
 	sized := func(m *model, w, h int) { m.Update(tea.WindowSizeMsg{Width: w, Height: h}) }
 
