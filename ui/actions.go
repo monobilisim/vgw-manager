@@ -35,7 +35,6 @@ func (m *model) actions() []action {
 			action{"Make " + name + " public", "p", with(func(m *model) tea.Cmd { return m.makePublic(m.buckets.find(name), "") })},
 			action{"Make " + name + " private", "P", with(func(m *model) tea.Cmd { return m.makePrivate(m.buckets.find(name)) })},
 			action{"Delete bucket " + name, "d", with(func(m *model) tea.Cmd { return m.deleteBucket(m.buckets.find(name)) })},
-			action{"Show bucket " + name, "enter", with(func(m *model) tea.Cmd { return m.openBucket(name) })},
 		)
 	}
 	if u := m.users.selected(m); u != nil {

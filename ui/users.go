@@ -253,7 +253,6 @@ func (m *model) newUserForm() *form {
 			textField("project", "project id", "0", ""),
 		},
 	}
-	f.get("secret").input.Width = 40
 	f.check = func(f *form) []issue {
 		var out []issue
 		a := f.val("access")

@@ -303,7 +303,9 @@ func (f *form) issueLine(is issue, width int) string {
 func (f *form) view(m *model, width, height int) string {
 	var b strings.Builder
 	b.WriteString(sTitle.Render(f.title) + "\n")
-	if f.note != "" {
+	if note, ok := strings.CutPrefix(f.note, "! "); ok {
+		b.WriteString(sAmber.Render("! ") + wrap(note, min(width, 78)-2, 2) + "\n")
+	} else if f.note != "" {
 		b.WriteString(sDim.Render(wrap(f.note, min(width, 78), 0)) + "\n")
 	}
 	b.WriteString("\n")
@@ -393,7 +395,7 @@ type typeConfirm struct {
 
 func newTypeConfirm(title, detail, want, action string, run func() tea.Cmd) *typeConfirm {
 	in := textinput.New()
-	in.Prompt = ""
+	in.Prompt = sDim.Render("> ")
 	in.Focus()
 	return &typeConfirm{title: title, detail: detail, want: want, action: action, input: in, run: run}
 }

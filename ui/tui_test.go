@@ -396,5 +396,5 @@ func TestDryRun(t *testing.T) {
 func TestGatewayDown(t *testing.T) {
 	m, _ := newTestModel(t, 80, func(w *fake.World, _ **services.Service) { w.Down = true })
 	dump("gateway-down", m)
-	want(t, m, "gateway unreachable", "Owners and public state are unknown", "acme-prod")
+	want(t, m, "gateway unreachable", "503", "r retries", "acme-prod")
 }

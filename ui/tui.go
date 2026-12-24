@@ -325,9 +325,7 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 	if m.tab == tabSettings && m.setting.editing {
 		return m.setting.key(m, msg)
 	}
-	if !m.statusErr || k == "esc" {
-		m.flash("", false)
-	}
+	m.flash("", false)
 	switch k {
 	case "q":
 		return tea.Quit
@@ -532,9 +530,10 @@ func (m *model) footerView() string {
 		if ansi.StringWidth(hints+" · "+global) <= m.width {
 			hints += " · " + global
 		} else {
-			hints += "\n" + global
+			hints = packHints(hints, m.width) + "\n" + packHints(global, m.width)
 		}
 	}
+	hints = packHints(hints, m.width)
 	var out []string
 	if m.status != "" {
 		st := sGreen
@@ -550,6 +549,24 @@ func (m *model) footerView() string {
 		out = append(out, sDim.Render(ansi.Truncate(l, m.width, "…")))
 	}
 	return strings.Join(out, "\n")
+}
+
+// packHints breaks "a · b · c" into lines no wider than width, between items.
+func packHints(hints string, width int) string {
+	var lines []string
+	cur := ""
+	for _, item := range strings.Split(hints, " · ") {
+		switch {
+		case cur == "":
+			cur = item
+		case ansi.StringWidth(cur+" · "+item) <= width:
+			cur += " · " + item
+		default:
+			lines = append(lines, cur)
+			cur = item
+		}
+	}
+	return strings.Join(append(lines, cur), "\n")
 }
 
 // copyToClipboard uses the local clipboard when there is one and OSC 52 for remote terminals (jump hosts).

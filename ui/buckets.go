@@ -136,7 +136,7 @@ func (m *model) usageStyle(pct int) lipgloss.Style {
 	case w.UsageWarnPercent > 0 && pct >= w.UsageWarnPercent:
 		return sAmber
 	}
-	return sPlain
+	return sDim
 }
 
 func (m *model) loadAccess(name string) tea.Cmd {
@@ -176,7 +176,7 @@ func (t *bucketsTab) view(m *model, width, height int) string {
 	}
 	editor := ""
 	if t.quota != nil {
-		editor = "\n" + t.quota.view(m, width)
+		editor = "\n\n" + t.quota.view(m, width)
 	}
 	if t.detail != "" {
 		if b := t.find(t.detail); b != nil {
@@ -198,7 +198,7 @@ func (t *bucketsTab) view(m *model, width, height int) string {
 		barW, pubTitle, pubW = 6, "PUB", 3
 	}
 	cols := []column{
-		{title: "NAME"},
+		{title: "NAME", max: 30},
 		{title: "OWNER", max: 16},
 		{title: "QUOTA", width: 6, right: true},
 		{title: "USAGE", width: barW + 12},
@@ -230,8 +230,12 @@ func (t *bucketsTab) view(m *model, width, height int) string {
 			usage = c(strings.Repeat(" ", barW) + " " + fit(short(b.UsedBytes), 6, true))
 		default:
 			st := m.usageStyle(pct)
+			pctSt := st
+			if w := m.svc.Cfg.Limits.Warnings.UsageWarnPercent; w > 0 && pct < w {
+				pctSt = sPlain
+			}
 			quota = c(short(b.QuotaBytes))
-			usage = cparts(append(bar(pct, barW, st), c(" "+fit(short(b.UsedBytes), 6, true)+" "), cs(fit(fmt.Sprintf("%d%%", pct), 4, true), st))...)
+			usage = cparts(append(bar(pct, barW, st), c(" "+fit(short(b.UsedBytes), 6, true)+" "), cs(fit(fmt.Sprintf("%d%%", pct), 4, true), pctSt))...)
 		}
 		cells = append(cells, []cell{c(b.Name), owner, quota, usage, pub})
 	}
@@ -278,7 +282,7 @@ func (t *bucketsTab) summary(m *model, shown, width int) string {
 	}
 	s := strings.Join(parts, sDim.Render(" · "))
 	if t.gwErr != nil {
-		s += "\n" + wrap(sRed.Render("gateway unreachable: ")+t.gwErr.Error()+". Owners and public state are unknown. r retries.", width, 0)
+		s += "\n" + wrap(sRed.Render("gateway unreachable: ")+strings.TrimSpace(t.gwErr.Error())+". Owners and public state are unknown. r retries.", width, 0)
 	} else if t.fullErr != nil {
 		s += "\n" + wrap(sRed.Render("owners and access could not be read: ")+t.fullErr.Error(), width, 0)
 	}
@@ -344,7 +348,7 @@ func (m *model) bucketDetail(b *models.Bucket, width int) string {
 }
 
 func (m *model) accessView(b *models.Bucket, width int) string {
-	w := min(width, 64)
+	w := min(width, 50)
 	head := func(tag string) string {
 		return sHead.Render("ACCESS") + strings.Repeat(" ", max(2, w-6-len(tag))) + tag + "\n"
 	}
@@ -390,14 +394,18 @@ func (m *model) accessView(b *models.Bucket, width int) string {
 }
 
 func (t *bucketsTab) hints(m *model) string {
+	pub := "p public"
+	if b := t.selected(m); b != nil && b.Public {
+		pub = "P private"
+	}
 	if t.detail != "" {
-		h := "e quota · o owner · p public · P private · d delete"
+		h := "e quota · o owner · " + pub + " · d delete"
 		if st := t.access[t.detail]; st != nil && st.access != nil && st.access.Policy != "" {
 			h += " · v policy"
 		}
 		return h + " · esc back"
 	}
-	return "enter details · n new · e quota · o owner · p public · P private · d delete · s sort"
+	return "enter details · n new · e quota · o owner · " + pub + " · d delete · s sort"
 }
 
 func (t *bucketsTab) key(m *model, msg tea.KeyMsg) tea.Cmd {
@@ -524,7 +532,6 @@ func (m *model) newBucketForm(provision bool) *form {
 	for _, k := range []string{"uid", "gid", "project"} {
 		f.get(k).input.Width = 10
 	}
-	f.get("secret").input.Width = 40
 	access := func(f *form) string {
 		if a := f.val("access"); a != "" {
 			return a
@@ -609,7 +616,7 @@ func (m *model) newBucketForm(provision bool) *form {
 				if err != nil {
 					return "", nil, nil, err
 				}
-				body := label("bucket") + sum.Bucket + sDim.Render("  quota ") + sum.Quota + sDim.Render("  owner ") + sum.Owner + "\n" +
+				body := label("bucket") + sum.Bucket + sDim.Render("  quota ") + quotaText(sum.QuotaBytes) + sDim.Render("  owner ") + sum.Owner + "\n" +
 					label("access key") + sum.Access + sDim.Render("  role ") + sum.Role + "\n" +
 					label("secret") + sum.Secret + "\n" + label("") + sDim.Render("also in Users › "+sum.Access) + "\n"
 				show := &textView{title: "Created " + sum.Bucket, body: body, copyWhat: "access + secret",
