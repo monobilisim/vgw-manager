@@ -59,7 +59,7 @@ func TestCreateBucketRollsBackWhenOwnerFails(t *testing.T) {
 			created = true
 		}
 		if created {
-			z.out["list"] = "tank/s3/buckets/acme-new\t" + dir + "\t0\t0\t0\n"
+			z.out["list"] = "tank/s3/buckets/acme-new\t" + dir + "\t0\t0\t0\tyes\n"
 		}
 	}
 	_, err := svc.CreateBucket(models.BucketCreateRequest{Name: "acme-new", Quota: "1T", Owner: "acme"})
@@ -74,7 +74,7 @@ func TestCreateBucketRollsBackWhenOwnerFails(t *testing.T) {
 func TestDestroyDatasetRefusals(t *testing.T) {
 	svc, z, _ := newTestService(t)
 	dir := t.TempDir()
-	z.out["list"] = "tank/s3/buckets/acme-web\t" + dir + "\t0\t0\t0\n"
+	z.out["list"] = "tank/s3/buckets/acme-web\t" + dir + "\t0\t0\t0\tyes\n"
 
 	z.out["get"] = "no\n"
 	if _, err := svc.DeleteBucket("acme-web"); err == nil || !strings.Contains(err.Error(), "not mounted") {

@@ -48,24 +48,25 @@ func quotaText(b int64) string {
 
 // ListDatasets returns the bucket datasets directly under zfsPoolBase, sorted by name.
 func (s *Service) ListDatasets() ([]models.Bucket, error) {
-	output, err := s.ZFS.Run("list", "-Hp", "-o", "name,mountpoint,quota,used,avail", "-t", "filesystem", "-d", "1", s.Cfg.ZFSPoolBase)
+	_, buckets, err := s.listZFS()
+	return buckets, err
+}
+
+// listZFS returns zfsPoolBase itself and the bucket datasets directly under it.
+func (s *Service) listZFS() (pool models.Bucket, buckets []models.Bucket, err error) {
+	output, err := s.ZFS.Run("list", "-Hp", "-o", "name,mountpoint,quota,used,avail,mounted", "-t", "filesystem", "-d", "1", s.Cfg.ZFSPoolBase)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list ZFS filesystems: %w (output: %s)", err, string(output))
+		return pool, nil, fmt.Errorf("failed to list ZFS filesystems: %w (output: %s)", err, string(output))
 	}
 
-	buckets := make([]models.Bucket, 0)
+	buckets = make([]models.Bucket, 0)
 	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
 		fields := strings.Split(line, "\t")
-		if len(fields) < 5 {
-			continue
-		}
-		name, ok := strings.CutPrefix(fields[0], s.Cfg.ZFSPoolBase+"/")
-		if !ok || name == "" {
+		if len(fields) < 6 {
 			continue
 		}
 		quota, used, avail := zfsBytes(fields[2]), zfsBytes(fields[3]), zfsBytes(fields[4])
-		buckets = append(buckets, models.Bucket{
-			Name:       name,
+		b := models.Bucket{
 			Mountpoint: fields[1],
 			Quota:      quotaText(quota),
 			Used:       size.Format(used),
@@ -74,13 +75,25 @@ func (s *Service) ListDatasets() ([]models.Bucket, error) {
 			UsedBytes:  used,
 			AvailBytes: avail,
 			Dataset:    true,
-		})
+			Mounted:    fields[5] == "yes",
+		}
+		if fields[0] == s.Cfg.ZFSPoolBase {
+			b.Name = fields[0]
+			pool = b
+			continue
+		}
+		name, ok := strings.CutPrefix(fields[0], s.Cfg.ZFSPoolBase+"/")
+		if !ok || name == "" {
+			continue
+		}
+		b.Name = name
+		buckets = append(buckets, b)
 	}
 
 	sort.Slice(buckets, func(i, j int) bool {
 		return buckets[i].Name < buckets[j].Name
 	})
-	return buckets, nil
+	return pool, buckets, nil
 }
 
 // validateBucketName guards every path that interpolates a name into zfs

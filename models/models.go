@@ -30,6 +30,7 @@ type Bucket struct {
 	Owner      string `json:"owner"`
 	Public     bool   `json:"public"`
 	Dataset    bool   `json:"dataset"`
+	Mounted    bool   `json:"mounted"`
 }
 
 // BucketCreateRequest represents the data needed to create a new bucket.

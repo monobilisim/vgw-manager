@@ -27,12 +27,18 @@ func (s *Service) ListBuckets() ([]models.Bucket, error) {
 		}
 		return buckets, nil
 	}
+	return s.mergeBuckets(buckets, owners)
+}
 
+// mergeBuckets adds owners, gateway-only buckets and public access to the datasets.
+func (s *Service) mergeBuckets(buckets []models.Bucket, owners []BucketOwner) ([]models.Bucket, error) {
 	index := make(map[string]int, len(buckets))
 	for i := range buckets {
 		index[buckets[i].Name] = i
 	}
+	inGateway := make(map[string]bool, len(owners))
 	for _, o := range owners {
+		inGateway[o.Name] = true
 		if i, ok := index[o.Name]; ok {
 			buckets[i].Owner = o.Owner
 			continue
@@ -42,6 +48,10 @@ func (s *Service) ListBuckets() ([]models.Bucket, error) {
 		})
 	}
 	for i := range buckets {
+		// A dataset the gateway does not list (invalid name, excluded) has no ACL to read.
+		if !inGateway[buckets[i].Name] {
+			continue
+		}
 		access, err := s.BucketAccess(buckets[i].Name)
 		if err != nil {
 			return nil, fmt.Errorf("checking bucket %q access: %w", buckets[i].Name, err)

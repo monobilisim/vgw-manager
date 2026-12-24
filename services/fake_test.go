@@ -80,9 +80,9 @@ func (g *fakeGW) mutations() []string {
 	return out
 }
 
-const zfsList = "tank/s3/buckets\t/tank/s3/buckets\t0\t3298534883328\t7696581394432\n" +
-	"tank/s3/buckets/acme-web\t/tank/s3/buckets/acme-web\t1099511627776\t549755813888\t549755813888\n" +
-	"tank/s3/buckets/acme-logs\t/tank/s3/buckets/acme-logs\t0\t1073741824\t7696581394432\n"
+const zfsList = "tank/s3/buckets\t/tank/s3/buckets\t0\t3298534883328\t7696581394432\tyes\n" +
+	"tank/s3/buckets/acme-web\t/tank/s3/buckets/acme-web\t1099511627776\t549755813888\t549755813888\tyes\n" +
+	"tank/s3/buckets/acme-logs\t/tank/s3/buckets/acme-logs\t0\t1073741824\t7696581394432\tyes\n"
 
 // newTestService returns a Service wired to a fake zfs and a fake gateway.
 func newTestService(t *testing.T) (*Service, *fakeZFS, *fakeGW) {
