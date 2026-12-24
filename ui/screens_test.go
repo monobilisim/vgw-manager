@@ -163,6 +163,20 @@ func TestScreens(t *testing.T) {
 	press(t, n, "3")
 	save("29-audit-80", n)
 
+	x, _ := newTestModel(t, 100)
+	x.host = "s3-demo"
+	sized(x, 100, 30)
+	x.buckets.selectName(x, "acme-logo")
+	press(t, x, "e")
+	clear(t, x, 2)
+	typeText(t, x, "1T")
+	save("30-quota-below-used", x)
+	press(t, x, "esc")
+	x.buckets.selectName(x, "beta-media")
+	press(t, x, "o")
+	typeText(t, x, "gamma")
+	save("31-owner-change-acl", x)
+
 	help, _ := newTestModel(t, 100)
 	help.host = "s3-demo"
 	sized(help, 100, 30)

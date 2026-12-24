@@ -265,7 +265,7 @@ func (t *settingsTab) key(m *model, msg tea.KeyMsg) tea.Cmd {
 		}
 		m.overlay = &yesNo{
 			title:  fmt.Sprintf("Save %s to %s?", plural(len(ch), "change"), t.cfg.Path()),
-			detail: strings.Join(ch, "\n") + "\n\n" + sDim.Render("The file is rewritten; comments in it are lost. Values from environment variables are not written."),
+			detail: strings.Join(ch, "\n") + "\n\nThe file is rewritten; comments in it are lost. Values from environment variables are not written.",
 			action: "save",
 			run: func() tea.Cmd {
 				if m.svc.IsDryRun() {
