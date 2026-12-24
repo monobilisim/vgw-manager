@@ -6,7 +6,6 @@ import (
 	"os"
 	"sort"
 
-	"github.com/monobilisim/vgw-manager/config"
 	"github.com/monobilisim/vgw-manager/models"
 )
 
@@ -20,7 +19,7 @@ func NewUserService() *UserService {
 
 // ListUsers reads and returns all users from users.json
 func (s *UserService) ListUsers() ([]models.User, error) {
-	data, err := os.ReadFile(config.UsersJSONPath)
+	data, err := os.ReadFile(cfg.UsersJSONPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read users.json: %w", err)
 	}
@@ -44,7 +43,7 @@ func (s *UserService) ListUsers() ([]models.User, error) {
 
 // GetUser returns a specific user by access key
 func (s *UserService) GetUser(access string) (*models.User, error) {
-	data, err := os.ReadFile(config.UsersJSONPath)
+	data, err := os.ReadFile(cfg.UsersJSONPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read users.json: %w", err)
 	}

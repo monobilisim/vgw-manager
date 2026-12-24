@@ -15,7 +15,6 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
-	"github.com/monobilisim/vgw-manager/config"
 	"github.com/monobilisim/vgw-manager/models"
 )
 
@@ -55,9 +54,9 @@ func NewVersityGWService() *VersityGWService {
 // parameters, so values containing "&", "=", "#", or spaces cannot alter
 // the signed request.
 func buildURL(path string, params map[string]string) string {
-	u, err := url.Parse(config.EndpointURL)
+	u, err := url.Parse(cfg.EndpointURL)
 	if err != nil {
-		return config.EndpointURL + path
+		return cfg.EndpointURL + path
 	}
 	u.Path = strings.TrimSuffix(u.Path, "/") + path
 	q := url.Values{}
@@ -165,9 +164,9 @@ func (s *VersityGWService) signAndSend(httpReq *http.Request, payload []byte) ([
 	httpReq.Header.Set("X-Amz-Content-Sha256", hexPayload)
 
 	err := signer.SignHTTP(httpReq.Context(), aws.Credentials{
-		AccessKeyID:     config.AdminAccess,
-		SecretAccessKey: config.AdminSecret,
-	}, httpReq, hexPayload, "s3", config.Region, time.Now())
+		AccessKeyID:     cfg.AdminAccess,
+		SecretAccessKey: cfg.AdminSecret,
+	}, httpReq, hexPayload, "s3", cfg.Region, time.Now())
 	if err != nil {
 		return nil, fmt.Errorf("failed to sign request: %w", err)
 	}
@@ -215,7 +214,7 @@ func (s *VersityGWService) SetBucketPolicy(bucket string, policy string) error {
 	}
 	// S3 PutBucketPolicy: PUT /<bucket>?policy
 	// Body: policy JSON
-	url := fmt.Sprintf("%s/%s?policy", config.EndpointURL, bucket)
+	url := fmt.Sprintf("%s/%s?policy", cfg.EndpointURL, bucket)
 	httpReq, err := http.NewRequest(http.MethodPut, url, bytes.NewBufferString(policy))
 	if err != nil {
 		return fmt.Errorf("failed to create request: %w", err)
@@ -279,7 +278,7 @@ func (s *VersityGWService) DeleteBucketPolicy(bucket string) error {
 	if err := validateBucketName(bucket); err != nil {
 		return err
 	}
-	url := fmt.Sprintf("%s/%s?policy", config.EndpointURL, bucket)
+	url := fmt.Sprintf("%s/%s?policy", cfg.EndpointURL, bucket)
 	httpReq, err := http.NewRequest(http.MethodDelete, url, nil)
 	if err != nil {
 		return fmt.Errorf("failed to create request: %w", err)
@@ -297,7 +296,7 @@ func (s *VersityGWService) DeleteBucket(bucket string) error {
 	if err := validateBucketName(bucket); err != nil {
 		return err
 	}
-	url := fmt.Sprintf("%s/%s", config.EndpointURL, bucket)
+	url := fmt.Sprintf("%s/%s", cfg.EndpointURL, bucket)
 	httpReq, err := http.NewRequest(http.MethodDelete, url, nil)
 	if err != nil {
 		return fmt.Errorf("failed to create request: %w", err)
@@ -315,7 +314,7 @@ func (s *VersityGWService) GetBucketPolicy(bucket string) (string, error) {
 	if err := validateBucketName(bucket); err != nil {
 		return "", err
 	}
-	url := fmt.Sprintf("%s/%s?policy", config.EndpointURL, bucket)
+	url := fmt.Sprintf("%s/%s?policy", cfg.EndpointURL, bucket)
 	httpReq, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		return "", fmt.Errorf("failed to create request: %w", err)
@@ -338,7 +337,7 @@ type BucketInfo struct {
 
 // ListBuckets lists all buckets via VersityGW admin API
 func (s *VersityGWService) ListBuckets() ([]BucketInfo, error) {
-	url := fmt.Sprintf("%s/", config.EndpointURL)
+	url := fmt.Sprintf("%s/", cfg.EndpointURL)
 	httpReq, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
@@ -369,7 +368,7 @@ func (s *VersityGWService) GetBucketOwner(bucket string) (string, error) {
 	if err := validateBucketName(bucket); err != nil {
 		return "", err
 	}
-	url := fmt.Sprintf("%s/%s?acl", config.EndpointURL, bucket)
+	url := fmt.Sprintf("%s/%s?acl", cfg.EndpointURL, bucket)
 	httpReq, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		return "", fmt.Errorf("failed to create request: %w", err)

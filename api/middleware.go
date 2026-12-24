@@ -8,8 +8,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/monobilisim/vgw-manager/config"
 )
 
 // mu serializes all mutating operations (ZFS and users.json are not safe
@@ -35,14 +33,20 @@ func chain(h http.Handler, mws ...func(http.Handler) http.Handler) http.Handler 
 
 // authMiddleware rejects requests without a valid Bearer token.
 // /healthz is always allowed without auth.
-func authMiddleware(next http.Handler) http.Handler {
+func authMiddleware(token string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return authHandler(token, next)
+	}
+}
+
+func authHandler(token string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" {
 			next.ServeHTTP(w, r)
 			return
 		}
 		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(config.APIToken)) != 1 {
+		if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
 			writeError(w, http.StatusUnauthorized, errors.New("invalid or missing bearer token"))
 			return
 		}

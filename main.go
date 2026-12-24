@@ -60,7 +60,7 @@ func main() {
 	}
 
 	// Define CLI flags
-	configPath := flag.String("config", config.DefaultConfigPath, "Path to the YAML config file")
+	configPath := flag.String("config", "", "Path to the YAML config file (default: $VGW_CONFIG_PATH or "+config.DefaultConfigPath+")")
 
 	// Operations
 	listUsers := flag.Bool("list-users", false, "List all users and exit")
@@ -111,34 +111,41 @@ func main() {
 		return
 	}
 
-	if err := config.Load(*configPath); err != nil {
+	cfg, err := config.Load(*configPath)
+	if err == nil {
+		err = cfg.Validate()
+	}
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error loading config: %v\n", err)
 		os.Exit(1)
 	}
+	services.Configure(cfg)
 
 	// Initialize Services
 	vgwService := services.NewVersityGWService()
 
 	if *serve {
-		if len(config.APIToken) < 32 {
+		token, err := cfg.Token()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error reading API token: %v\n", err)
+			os.Exit(1)
+		}
+		if len(token) < 32 {
 			fmt.Fprintln(os.Stderr, "Error: apiToken of at least 32 characters is required when serving the API (set apiToken in config or VGW_API_TOKEN env). This service runs as root and writes to ZFS.")
 			os.Exit(1)
 		}
 
 		addr := *listenAddr
 		if addr == "" {
-			addr = config.APIListen
-		}
-		if addr == "" {
-			addr = "127.0.0.1:8080"
+			addr = cfg.APIListen
 		}
 		// The API speaks plain HTTP with a bearer token, so remote listening needs an explicit opt-in.
-		if host, _, err := net.SplitHostPort(addr); err != nil || (!config.APIAllowRemote && host != "localhost" && !net.ParseIP(host).IsLoopback()) {
-			fmt.Fprintf(os.Stderr, "Error: listen address %q is not a loopback address; the API has no TLS, put a TLS reverse proxy in front or set apiAllowRemote: true for a trusted network.\n", addr)
+		if host, _, err := net.SplitHostPort(addr); err != nil || (host != "localhost" && !net.ParseIP(host).IsLoopback()) {
+			fmt.Fprintf(os.Stderr, "Error: listen address %q is not a loopback address; the API has no TLS, put a TLS reverse proxy in front.\n", addr)
 			os.Exit(1)
 		}
 
-		srv := api.NewServer(version)
+		srv := api.NewServer(version, token)
 		srv.Addr = addr
 
 		go func() {

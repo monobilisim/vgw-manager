@@ -1,208 +1,226 @@
+// Package config loads vgw-manager settings and limits.
 package config
 
 import (
+	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/monobilisim/vgw-manager/size"
 )
+
+// DefaultConfigPath is used when neither --config nor VGW_CONFIG_PATH is set.
+const DefaultConfigPath = "/etc/vgw-manager.yaml"
 
 // Config holds runtime configuration values.
 type Config struct {
-	AdminAccess   string `json:"adminAccess" yaml:"adminAccess"`
-	AdminSecret   string `json:"adminSecret" yaml:"adminSecret"`
-	EndpointURL   string `json:"endpointURL" yaml:"endpointURL"`
-	Region        string `json:"region" yaml:"region"`
-	UsersJSONPath string `json:"usersJSONPath" yaml:"usersJSONPath"`
-	ZFSPoolBase   string `json:"zfsPoolBase" yaml:"zfsPoolBase"`
-	MountBase     string `json:"mountBase" yaml:"mountBase"`
-	APIListen     string `json:"apiListen" yaml:"apiListen"`
-	APIToken      string `json:"apiToken" yaml:"apiToken"`
-	// APIAllowRemote permits a non-loopback apiListen on a trusted network.
-	APIAllowRemote bool `json:"apiAllowRemote" yaml:"apiAllowRemote"`
+	AdminAccess   string `yaml:"adminAccess"`
+	AdminSecret   string `yaml:"adminSecret"`
+	EndpointURL   string `yaml:"endpointURL"`
+	Region        string `yaml:"region"`
+	UsersJSONPath string `yaml:"usersJSONPath"`
+	ZFSPoolBase   string `yaml:"zfsPoolBase"`
+	MountBase     string `yaml:"mountBase"`
+
+	APIListen    string `yaml:"apiListen"`
+	APIToken     string `yaml:"apiToken,omitempty"`
+	APITokenFile string `yaml:"apiTokenFile,omitempty"`
+	// APIAllowedNetworks limits API clients to these networks (CIDR).
+	APIAllowedNetworks []string `yaml:"apiAllowedNetworks,omitempty"`
+	// APIAllowRemote was replaced by APIAllowedNetworks; Validate refuses it.
+	APIAllowRemote bool `yaml:"apiAllowRemote,omitempty"`
+
+	Limits Limits `yaml:"limits"`
+
+	path string
+	// fileValues keeps the file's value of every field an environment variable overrode, for Save.
+	fileValues map[string]string
 }
 
-var (
-	// DefaultConfigPath is the default file path used when no override is provided.
-	DefaultConfigPath = "/etc/vgw-manager.yaml"
+type Limits struct {
+	Quota    QuotaLimits   `yaml:"quota"`
+	Naming   NamingLimits  `yaml:"naming"`
+	Warnings WarningLimits `yaml:"warnings"`
+}
 
-	// Defaults used when no file/env is provided.
-	defaultConfig = Config{
+type QuotaLimits struct {
+	// Required refuses buckets without a quota.
+	Required bool       `yaml:"required"`
+	Min      size.Value `yaml:"min"`
+	Max      size.Value `yaml:"max"`
+	// Default is used when no quota is given. Empty means the user must give one.
+	Default size.Value `yaml:"default"`
+}
+
+type NamingLimits struct {
+	// Customers lists customer identifiers; bucket names must start with "<customer>-".
+	Customers []string `yaml:"customers"`
+	// Pattern is a regular expression the whole name must match.
+	Pattern string `yaml:"pattern"`
+	// Enforce is "error" (refuse) or "warn" (create and warn).
+	Enforce string `yaml:"enforce"`
+}
+
+type WarningLimits struct {
+	UsageWarnPercent int `yaml:"usageWarnPercent"`
+	UsageCritPercent int `yaml:"usageCritPercent"`
+	// PoolFreePercent warns when the bucket pool has less free space than this.
+	PoolFreePercent int `yaml:"poolFreePercent"`
+}
+
+// Default returns the built-in configuration.
+func Default() *Config {
+	return &Config{
 		EndpointURL:   "http://localhost:7070",
 		Region:        "local",
 		UsersJSONPath: "/tank/s3/accounts/users.json",
 		ZFSPoolBase:   "tank/s3/buckets",
 		MountBase:     "/tank/s3/buckets",
 		APIListen:     "127.0.0.1:8080",
+		Limits: Limits{
+			Quota: QuotaLimits{Required: true, Min: 1 << 40, Max: 30 << 40, Default: 1 << 40},
+			Naming: NamingLimits{
+				Pattern: `^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`,
+				Enforce: "error",
+			},
+			Warnings: WarningLimits{UsageWarnPercent: 80, UsageCritPercent: 95, PoolFreePercent: 15},
+		},
 	}
-
-	// Exported values used across the app (populated by Load).
-	AdminAccess    string
-	AdminSecret    string
-	EndpointURL    string
-	Region         string
-	UsersJSONPath  string
-	ZFSPoolBase    string
-	MountBase      string
-	APIListen      string
-	APIToken       string
-	APIAllowRemote bool
-)
-
-// Load applies configuration from the provided path, environment variables, and defaults.
-// The search order for the file is:
-//  1. configPath argument (if non-empty)
-//  2. VGW_CONFIG_PATH environment variable
-//  3. DefaultConfigPath ("/etc/vgw-manager.yaml")
-//
-// Environment variables still override values loaded from the file.
-// If the file cannot be read and the path came from the flag/env, the error is returned.
-func Load(configPath string) error {
-	cfg := defaultConfig
-
-	resolvedPath := resolvePath(configPath)
-
-	loadedCfg, err := loadFromFile(resolvedPath, cfg)
-	if err == nil {
-		cfg = loadedCfg
-	} else if configPath != "" || os.Getenv("VGW_CONFIG_PATH") != "" {
-		return fmt.Errorf("failed to load config file %s: %w", resolvedPath, err)
-	}
-
-	cfg = applyEnv(cfg)
-
-	// Validate the final configuration.
-	if err := cfg.Validate(); err != nil {
-		return fmt.Errorf("invalid configuration: %w", err)
-	}
-
-	// Expose package-level vars for callers.
-	AdminAccess = cfg.AdminAccess
-	AdminSecret = cfg.AdminSecret
-	EndpointURL = cfg.EndpointURL
-	Region = cfg.Region
-	UsersJSONPath = cfg.UsersJSONPath
-	ZFSPoolBase = cfg.ZFSPoolBase
-	MountBase = cfg.MountBase
-	APIListen = cfg.APIListen
-	APIAllowRemote = cfg.APIAllowRemote
-	APIToken = cfg.APIToken
-
-	return nil
 }
 
-// Validate checks if the configuration values are valid.
+var envVars = []struct {
+	name  string
+	field func(*Config) *string
+}{
+	{"VGW_ADMIN_ACCESS", func(c *Config) *string { return &c.AdminAccess }},
+	{"VGW_ADMIN_SECRET", func(c *Config) *string { return &c.AdminSecret }},
+	{"VGW_ENDPOINT_URL", func(c *Config) *string { return &c.EndpointURL }},
+	{"VGW_REGION", func(c *Config) *string { return &c.Region }},
+	{"VGW_USERS_JSON_PATH", func(c *Config) *string { return &c.UsersJSONPath }},
+	{"VGW_ZFS_POOL_BASE", func(c *Config) *string { return &c.ZFSPoolBase }},
+	{"VGW_MOUNT_BASE", func(c *Config) *string { return &c.MountBase }},
+	{"VGW_API_LISTEN", func(c *Config) *string { return &c.APIListen }},
+	{"VGW_API_TOKEN", func(c *Config) *string { return &c.APIToken }},
+}
+
+// Load reads the config file over the defaults, then applies environment variables.
+// The file is the path argument, else VGW_CONFIG_PATH, else DefaultConfigPath; only a
+// missing default file is not an error.
+func Load(path string) (*Config, error) {
+	c := Default()
+	explicit := path != ""
+	if !explicit {
+		path = os.Getenv("VGW_CONFIG_PATH")
+		explicit = path != ""
+	}
+	if !explicit {
+		path = DefaultConfigPath
+	}
+	c.path = path
+
+	data, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist) && !explicit:
+	case err != nil:
+		return nil, fmt.Errorf("failed to load config file %s: %w", path, err)
+	default:
+		if err := yaml.Unmarshal(data, c); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+	}
+
+	c.fileValues = map[string]string{}
+	for _, e := range envVars {
+		if v := os.Getenv(e.name); v != "" {
+			c.fileValues[e.name] = *e.field(c)
+			*e.field(c) = v
+		}
+	}
+	return c, nil
+}
+
+// Path is the file the config was loaded from and Save writes to.
+func (c *Config) Path() string { return c.path }
+
+// Token returns the API bearer token from apiToken (or VGW_API_TOKEN) or apiTokenFile, or "" when none is set.
+func (c *Config) Token() (string, error) {
+	if c.APIToken != "" || c.APITokenFile == "" {
+		return c.APIToken, nil
+	}
+	b, err := os.ReadFile(c.APITokenFile)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(b)), nil
+}
+
+// Validate checks the configuration values.
 func (c *Config) Validate() error {
 	if c.AdminAccess == "" || c.AdminSecret == "" {
 		return fmt.Errorf("adminAccess and adminSecret are required")
 	}
-	if c.EndpointURL == "" {
-		return fmt.Errorf("endpointURL is required")
-	}
 	if _, err := url.ParseRequestURI(c.EndpointURL); err != nil {
 		return fmt.Errorf("invalid endpointURL: %w", err)
 	}
-	if c.Region == "" {
-		return fmt.Errorf("region is required")
+	for name, v := range map[string]string{"region": c.Region, "usersJSONPath": c.UsersJSONPath, "zfsPoolBase": c.ZFSPoolBase, "mountBase": c.MountBase} {
+		if v == "" {
+			return fmt.Errorf("%s is required", name)
+		}
 	}
-	if c.UsersJSONPath == "" {
-		return fmt.Errorf("usersJSONPath is required")
+	if c.APIAllowRemote {
+		return fmt.Errorf("apiAllowRemote was removed: list the client networks in apiAllowedNetworks instead")
 	}
-	if c.ZFSPoolBase == "" {
-		return fmt.Errorf("zfsPoolBase is required")
+	for _, n := range c.APIAllowedNetworks {
+		if _, _, err := net.ParseCIDR(n); err != nil {
+			return fmt.Errorf("invalid network %q in apiAllowedNetworks", n)
+		}
 	}
-	if c.MountBase == "" {
-		return fmt.Errorf("mountBase is required")
+	return c.Limits.Validate()
+}
+
+// Validate checks that the limits are usable.
+func (l Limits) Validate() error {
+	if _, err := regexp.Compile(l.Naming.Pattern); err != nil {
+		return fmt.Errorf("invalid limits.naming.pattern: %w", err)
+	}
+	if l.Naming.Enforce != "error" && l.Naming.Enforce != "warn" {
+		return fmt.Errorf("limits.naming.enforce must be error or warn")
+	}
+	q := l.Quota
+	if q.Max > 0 && q.Min > q.Max {
+		return fmt.Errorf("limits.quota.min is above limits.quota.max")
+	}
+	if q.Default > 0 && (q.Default < q.Min || q.Max > 0 && q.Default > q.Max) {
+		return fmt.Errorf("limits.quota.default is outside limits.quota.min and max")
 	}
 	return nil
 }
 
-func resolvePath(flagPath string) string {
-	if flagPath != "" {
-		return flagPath
+// Save writes the config back to its file (mode 0600, it holds secrets).
+// Values that came from environment variables are not written.
+func (c *Config) Save() error {
+	out := *c
+	for _, e := range envVars {
+		if v, ok := c.fileValues[e.name]; ok {
+			*e.field(&out) = v
+		}
 	}
-
-	if envPath := os.Getenv("VGW_CONFIG_PATH"); envPath != "" {
-		return envPath
-	}
-
-	return DefaultConfigPath
-}
-
-func loadFromFile(path string, base Config) (Config, error) {
-	data, err := os.ReadFile(path)
+	data, err := yaml.Marshal(&out)
 	if err != nil {
-		return base, err
+		return err
 	}
-
-	var fileCfg Config
-	if err := yaml.Unmarshal(data, &fileCfg); err != nil {
-		return base, err
+	if err := os.MkdirAll(filepath.Dir(c.path), 0o755); err != nil {
+		return err
 	}
-
-	// Merge: non-empty fields override base.
-	if fileCfg.AdminAccess != "" {
-		base.AdminAccess = fileCfg.AdminAccess
+	if err := os.WriteFile(c.path, data, 0o600); err != nil {
+		return err
 	}
-	if fileCfg.AdminSecret != "" {
-		base.AdminSecret = fileCfg.AdminSecret
-	}
-	if fileCfg.EndpointURL != "" {
-		base.EndpointURL = fileCfg.EndpointURL
-	}
-	if fileCfg.Region != "" {
-		base.Region = fileCfg.Region
-	}
-	if fileCfg.UsersJSONPath != "" {
-		base.UsersJSONPath = fileCfg.UsersJSONPath
-	}
-	if fileCfg.ZFSPoolBase != "" {
-		base.ZFSPoolBase = fileCfg.ZFSPoolBase
-	}
-	if fileCfg.MountBase != "" {
-		base.MountBase = fileCfg.MountBase
-	}
-	if fileCfg.APIListen != "" {
-		base.APIListen = fileCfg.APIListen
-	}
-	if fileCfg.APIAllowRemote {
-		base.APIAllowRemote = true
-	}
-	if fileCfg.APIToken != "" {
-		base.APIToken = fileCfg.APIToken
-	}
-
-	return base, nil
-}
-
-func applyEnv(base Config) Config {
-	if v := os.Getenv("VGW_ADMIN_ACCESS"); v != "" {
-		base.AdminAccess = v
-	}
-	if v := os.Getenv("VGW_ADMIN_SECRET"); v != "" {
-		base.AdminSecret = v
-	}
-	if v := os.Getenv("VGW_ENDPOINT_URL"); v != "" {
-		base.EndpointURL = v
-	}
-	if v := os.Getenv("VGW_REGION"); v != "" {
-		base.Region = v
-	}
-	if v := os.Getenv("VGW_USERS_JSON_PATH"); v != "" {
-		base.UsersJSONPath = v
-	}
-	if v := os.Getenv("VGW_ZFS_POOL_BASE"); v != "" {
-		base.ZFSPoolBase = v
-	}
-	if v := os.Getenv("VGW_MOUNT_BASE"); v != "" {
-		base.MountBase = v
-	}
-	if v := os.Getenv("VGW_API_LISTEN"); v != "" {
-		base.APIListen = v
-	}
-	if v := os.Getenv("VGW_API_TOKEN"); v != "" {
-		base.APIToken = v
-	}
-	return base
+	return os.Chmod(c.path, 0o600)
 }

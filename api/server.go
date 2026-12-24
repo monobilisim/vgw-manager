@@ -10,7 +10,7 @@ const apiPrefix = "/v1"
 
 // NewServer creates an *http.Server with all routes registered and
 // sensible timeouts. The token is required for all routes except /healthz.
-func NewServer(version string) *http.Server {
+func NewServer(version, token string) *http.Server {
 	mux := http.NewServeMux()
 
 	// Health check — no auth required.
@@ -39,7 +39,7 @@ func NewServer(version string) *http.Server {
 		mux,
 		recoveryMiddleware,
 		loggingMiddleware,
-		authMiddleware,
+		authMiddleware(token),
 	)
 
 	return &http.Server{

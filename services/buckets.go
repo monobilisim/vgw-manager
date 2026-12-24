@@ -9,7 +9,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/monobilisim/vgw-manager/config"
 	"github.com/monobilisim/vgw-manager/models"
 )
 
@@ -45,7 +44,7 @@ func NewBucketService() *BucketService {
 
 // ListBuckets returns all ZFS buckets with their properties
 func (s *BucketService) ListBuckets() ([]models.Bucket, error) {
-	cmd := exec.Command("zfs", "list", "-H", "-o", "name,mountpoint,quota,used,avail", "-t", "filesystem", "-r", config.ZFSPoolBase)
+	cmd := exec.Command("zfs", "list", "-H", "-o", "name,mountpoint,quota,used,avail", "-t", "filesystem", "-r", cfg.ZFSPoolBase)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("failed to list ZFS filesystems: %w (output: %s)", err, string(output))
@@ -65,17 +64,17 @@ func (s *BucketService) ListBuckets() ([]models.Bucket, error) {
 		}
 
 		// Skip the base pool itself
-		if fields[0] == config.ZFSPoolBase {
+		if fields[0] == cfg.ZFSPoolBase {
 			continue
 		}
 
 		// Check prefix
-		if !strings.HasPrefix(fields[0], config.ZFSPoolBase+"/") {
+		if !strings.HasPrefix(fields[0], cfg.ZFSPoolBase+"/") {
 			continue
 		}
 
 		// Extract bucket name from ZFS path
-		name := strings.TrimPrefix(fields[0], config.ZFSPoolBase+"/")
+		name := strings.TrimPrefix(fields[0], cfg.ZFSPoolBase+"/")
 
 		bucket := models.Bucket{
 			Name:       name,
@@ -142,10 +141,10 @@ func (s *BucketService) CreateBucket(req models.BucketCreateRequest) error {
 		return err
 	}
 	if req.Mountpoint == "" {
-		req.Mountpoint = fmt.Sprintf("%s/%s", config.MountBase, req.Name)
+		req.Mountpoint = fmt.Sprintf("%s/%s", cfg.MountBase, req.Name)
 	}
 
-	zfsPath := fmt.Sprintf("%s/%s", config.ZFSPoolBase, req.Name)
+	zfsPath := fmt.Sprintf("%s/%s", cfg.ZFSPoolBase, req.Name)
 
 	args := []string{"create"}
 	args = append(args, "-o", fmt.Sprintf("mountpoint=%s", req.Mountpoint))
@@ -174,7 +173,7 @@ func (s *BucketService) DeleteBucket(name string) error {
 	if err := validateBucketName(name); err != nil {
 		return err
 	}
-	zfsPath := fmt.Sprintf("%s/%s", config.ZFSPoolBase, name)
+	zfsPath := fmt.Sprintf("%s/%s", cfg.ZFSPoolBase, name)
 
 	bucket, err := s.GetBucket(name)
 	if err != nil {

@@ -5,16 +5,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/monobilisim/vgw-manager/config"
 )
 
 func TestAuthMiddlewareRequiresBearerScheme(t *testing.T) {
 	token := strings.Repeat("t", 32)
-	config.APIToken = token
-	t.Cleanup(func() { config.APIToken = "" })
-
-	h := authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	h := authHandler(token, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 
@@ -22,9 +17,9 @@ func TestAuthMiddlewareRequiresBearerScheme(t *testing.T) {
 		header string
 		want   int
 	}{
-		{"Bearer " + config.APIToken, http.StatusNoContent},
-		{config.APIToken, http.StatusUnauthorized},
-		{"Basic " + config.APIToken, http.StatusUnauthorized},
+		{"Bearer " + token, http.StatusNoContent},
+		{token, http.StatusUnauthorized},
+		{"Basic " + token, http.StatusUnauthorized},
 		{"Bearer wrong", http.StatusUnauthorized},
 		{"", http.StatusUnauthorized},
 	}
