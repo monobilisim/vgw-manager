@@ -7,11 +7,12 @@ import (
 	"testing"
 )
 
-func TestPolicyGrantsPublicAccess(t *testing.T) {
+func TestPolicyPrincipals(t *testing.T) {
 	tests := []struct {
 		name   string
 		policy string
 		public bool
+		users  string
 	}{
 		{
 			name:   "wildcard principal",
@@ -27,15 +28,17 @@ func TestPolicyGrantsPublicAccess(t *testing.T) {
 			name:   "wildcard principal list",
 			policy: `{"Statement":[{"Effect":"Allow","Principal":{"AWS":["alice","*"]}}]}`,
 			public: true,
+			users:  "alice",
 		},
 		{
 			name:   "named principal",
-			policy: `{"Statement":[{"Effect":"Allow","Principal":["alice"]}]}`,
+			policy: `{"Statement":[{"Effect":"Allow","Principal":["alice"]},{"Effect":"Allow","Principal":{"AWS":["alice","bob"]}}]}`,
 			public: false,
+			users:  "alice,bob",
 		},
 		{
 			name:   "wildcard deny",
-			policy: `{"Statement":[{"Effect":"Deny","Principal":"*"}]}`,
+			policy: `{"Statement":[{"Effect":"Deny","Principal":["*","alice"]}]}`,
 			public: false,
 		},
 		{
@@ -47,7 +50,7 @@ func TestPolicyGrantsPublicAccess(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			public, err := policyGrantsPublicAccess(tt.policy)
+			public, users, err := policyPrincipals(tt.policy)
 			if tt.name == "invalid policy" {
 				if err == nil {
 					t.Fatal("expected invalid policy error")
@@ -55,10 +58,10 @@ func TestPolicyGrantsPublicAccess(t *testing.T) {
 				return
 			}
 			if err != nil {
-				t.Fatalf("policyGrantsPublicAccess() error = %v", err)
+				t.Fatalf("policyPrincipals() error = %v", err)
 			}
-			if public != tt.public {
-				t.Fatalf("policyGrantsPublicAccess() = %v, want %v", public, tt.public)
+			if public != tt.public || strings.Join(users, ",") != tt.users {
+				t.Fatalf("policyPrincipals() = %v %v, want %v %q", public, users, tt.public, tt.users)
 			}
 		})
 	}

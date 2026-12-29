@@ -62,9 +62,15 @@ func (s *Service) Audit() ([]Finding, error) {
 		userExists[u.Access] = true
 	}
 	owned := map[string]int{}
+	policyAccess := map[string][]string{}
 	var quotaSum int64
 
 	for _, b := range buckets {
+		for _, u := range b.PolicyUsers {
+			if u != b.Owner {
+				policyAccess[u] = append(policyAccess[u], b.Name)
+			}
+		}
 		if !b.Dataset {
 			add(Crit, "bucket", b.Name, "no ZFS dataset, no quota can be set (created through S3 by an admin or userplus account?)")
 		} else {
@@ -133,7 +139,12 @@ func (s *Service) Audit() ([]Finding, error) {
 		case "admin", "userplus":
 			add(Info, "user", u.Access, "role %s can create buckets through S3, without a dataset or quota", u.Role)
 		}
-		if u.Role != "admin" && owned[u.Access] == 0 {
+		if u.Role == "admin" || owned[u.Access] > 0 {
+			continue
+		}
+		if names := policyAccess[u.Access]; len(names) > 0 {
+			add(Info, "user", u.Access, "owns no bucket, policy gives access to %s", strings.Join(names, ", "))
+		} else {
 			add(Warn, "user", u.Access, "owns no bucket")
 		}
 	}

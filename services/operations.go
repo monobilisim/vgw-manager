@@ -68,6 +68,7 @@ func (s *Service) mergeBuckets(buckets []models.Bucket, owners []BucketOwner) ([
 				return
 			}
 			buckets[i].Public = access.Public
+			buckets[i].PolicyUsers = access.PolicyUsers
 		}()
 	}
 	wg.Wait()
@@ -83,9 +84,11 @@ func (s *Service) mergeBuckets(buckets []models.Bucket, owners []BucketOwner) ([
 
 // Access describes who besides the owner can reach a bucket. A bucket is public
 // when its policy allows Principal "*" or its ACL grants the AllUsers group.
+// PolicyUsers are the other principals the policy allows.
 type Access struct {
 	Policy          string     `json:"policy,omitempty"`
 	PolicyPublic    bool       `json:"policyPublic"`
+	PolicyUsers     []string   `json:"policyUsers,omitempty"`
 	ACLPublicGrants []ACLGrant `json:"aclPublicGrants"`
 	Public          bool       `json:"public"`
 }
@@ -97,7 +100,7 @@ func (s *Service) BucketAccess(name string) (Access, error) {
 	switch {
 	case err == nil:
 		a.Policy = policy
-		if a.PolicyPublic, err = policyGrantsPublicAccess(policy); err != nil {
+		if a.PolicyPublic, a.PolicyUsers, err = policyPrincipals(policy); err != nil {
 			return a, err
 		}
 	case !IsNotFound(err):
@@ -139,39 +142,47 @@ type bucketPolicyStatement struct {
 	Principal json.RawMessage `json:"Principal"`
 }
 
-// policyGrantsPublicAccess reports whether a policy has an Allow statement for
-// Principal "*" (as a string, a list, or {"AWS": ...}).
-func policyGrantsPublicAccess(policy string) (bool, error) {
+// policyPrincipals reads the principals of a policy's Allow statements. Public
+// is true when one of them is "*"; users holds the others.
+func policyPrincipals(policy string) (public bool, users []string, err error) {
 	var document bucketPolicy
 	if err := json.Unmarshal([]byte(policy), &document); err != nil {
-		return false, fmt.Errorf("parsing bucket policy: %w", err)
+		return false, nil, fmt.Errorf("parsing bucket policy: %w", err)
 	}
 	for _, statement := range document.Statements {
-		if statement.Effect == "Allow" && principalIsEveryone(statement.Principal) {
-			return true, nil
+		if statement.Effect != "Allow" {
+			continue
 		}
-	}
-	return false, nil
-}
-
-func principalIsEveryone(raw json.RawMessage) bool {
-	var one string
-	if json.Unmarshal(raw, &one) == nil {
-		return one == "*"
-	}
-	var list []string
-	if json.Unmarshal(raw, &list) == nil {
-		return slices.Contains(list, "*")
-	}
-	var byType map[string]json.RawMessage
-	if json.Unmarshal(raw, &byType) == nil {
-		for _, v := range byType {
-			if principalIsEveryone(v) {
-				return true
+		for _, p := range principalNames(statement.Principal) {
+			switch {
+			case p == "*":
+				public = true
+			case !slices.Contains(users, p):
+				users = append(users, p)
 			}
 		}
 	}
-	return false
+	return public, users, nil
+}
+
+// principalNames reads a principal given as a string, a list, or {"AWS": ...}.
+func principalNames(raw json.RawMessage) []string {
+	var one string
+	if json.Unmarshal(raw, &one) == nil {
+		return []string{one}
+	}
+	var list []string
+	if json.Unmarshal(raw, &list) == nil {
+		return list
+	}
+	var byType map[string]json.RawMessage
+	var out []string
+	if json.Unmarshal(raw, &byType) == nil {
+		for _, v := range byType {
+			out = append(out, principalNames(v)...)
+		}
+	}
+	return out
 }
 
 // DeleteBucket deletes an empty bucket and returns where it lived ("zfs" or
