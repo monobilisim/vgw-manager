@@ -34,7 +34,8 @@ func TestAudit(t *testing.T) {
 		gw.resp["GET /"+b+"?policy"] = fakeResp{404, "NoSuchBucketPolicy"}
 		gw.resp["GET /"+b+"?acl"] = fakeResp{200, privateACL}
 	}
-	gw.resp["GET /acme-web?policy"] = fakeResp{200, publicPolicy}
+	gw.resp["GET /acme-web?policy"] = fakeResp{200, `{"Statement":[{"Effect":"Allow","Principal":"*","Action":"s3:GetObject"},` +
+		`{"Effect":"Allow","Principal":{"AWS":["acme","globex"]},"Action":"s3:GetObject"}]}`}
 	gw.resp["GET /acme-web?acl"] = fakeResp{200, privateACL}
 	gw.resp["GET /acme-logs?policy"] = fakeResp{404, "NoSuchBucketPolicy"}
 	gw.resp["GET /acme-logs?acl"] = fakeResp{200, publicACL}
@@ -65,7 +66,7 @@ func TestAudit(t *testing.T) {
 		"info acme-web: public: policy allows everyone",
 		"info acme-logs: public: ACL grants READ to all users",
 		"info globex: role userplus can create buckets",
-		"warn globex: owns no bucket",
+		"info globex: owns no bucket, policy gives access to acme-web",
 		"info tank/s3/buckets: bucket quotas add up to",
 	}
 	for _, w := range want {
